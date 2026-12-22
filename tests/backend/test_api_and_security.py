@@ -1,0 +1,271 @@
+"""Functional, Security, RBAC, and Database Integrity Tests for GRUHASEVA Backend."""
+
+import os
+from pathlib import Path
+import sys
+import pytest
+from fastapi.testclient import TestClient
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+BACKEND_DIR = ROOT_DIR / "backend"
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+# Use isolated test SQLite database
+TEST_DB = ROOT_DIR / "tests" / "backend" / "test_gruhaseva.db"
+os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB.as_posix()}"
+
+from app.main import app  # noqa: E402
+from app.database.base import Base  # noqa: E402
+from app.database.session import engine, SessionLocal  # noqa: E402
+from app.database.seed import seed_database  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def client():
+    if TEST_DB.exists():
+        TEST_DB.unlink()
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    seed_database(db)
+    db.close()
+
+    with TestClient(app) as c:
+        yield c
+
+    engine.dispose()
+    if TEST_DB.exists():
+        TEST_DB.unlink()
+
+
+def _login(client: TestClient, email: str, password: str) -> str:
+    res = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert res.status_code == 200, res.text
+    return res.json()["access_token"]
+
+
+def test_health_and_database_tables(client: TestClient):
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json()["status"] == "healthy"
+    assert len(Base.metadata.tables) == 27
+
+
+def test_auth_register_login_and_me(client: TestClient):
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "email": "newcust@gruhaseva.in",
+            "password": "Password@123",
+            "full_name": "Test Customer",
+            "phone": "9988776655",
+            "role": "customer",
+            "city": "Bengaluru",
+        },
+    )
+    assert reg.status_code == 201, reg.text
+    token = reg.json()["access_token"]
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["role"] == "customer"
+
+    bad = client.post(
+        "/api/auth/login", json={"email": "newcust@gruhaseva.in", "password": "wrong"}
+    )
+    assert bad.status_code == 401
+
+
+def test_rbac_security_boundaries(client: TestClient):
+    cust_token = _login(client, "ananya@gruhaseva.in", "Customer@123")
+    prov_token = _login(client, "ramesh.plumbing@gruhaseva.in", "Provider@123")
+    admin_token = _login(client, "admin@gruhaseva.in", "Admin@123")
+
+    # Unauthenticated access rejected
+    assert client.get("/api/bookings").status_code == 401
+
+    # Customer cannot access admin dashboard
+    assert (
+        client.get("/api/admin/dashboard", headers={"Authorization": f"Bearer {cust_token}"}).status_code
+        == 403
+    )
+
+    # Provider cannot access admin dashboard
+    assert (
+        client.get("/api/admin/dashboard", headers={"Authorization": f"Bearer {prov_token}"}).status_code
+        == 403
+    )
+
+    # Admin succeeds
+    adm = client.get("/api/admin/dashboard", headers={"Authorization": f"Bearer {admin_token}"})
+    assert adm.status_code == 200
+    assert adm.json()["total_providers"] >= 6
+
+
+def test_full_booking_payment_and_review_workflow(client: TestClient):
+    cust_token = _login(client, "ananya@gruhaseva.in", "Customer@123")
+    prov_token = _login(client, "ramesh.plumbing@gruhaseva.in", "Provider@123")
+    other_prov_token = _login(client, "suresh.electrical@gruhaseva.in", "Provider@123")
+
+    svcs = client.get("/api/services?category_slug=plumbing").json()
+    assert len(svcs) >= 1
+    svc_id = svcs[0]["id"]
+
+    provs = client.get("/api/providers?category_slug=plumbing&verified_only=true").json()
+    assert len(provs) >= 1
+    prov_id = provs[0]["id"]
+
+    # Create booking
+    create_res = client.post(
+        "/api/bookings",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "service_id": svc_id,
+            "provider_id": prov_id,
+            "service_address": "14 Indiranagar, Bengaluru",
+            "city": "Bengaluru",
+            "scheduled_at": "2026-12-25T10:00:00Z",
+            "issue_description": "Leaking kitchen tap needs washer replacement",
+        },
+    )
+    assert create_res.status_code == 201, create_res.text
+    booking_id = create_res.json()["id"]
+
+    # Conflict check on overlapping slot
+    conflict_res = client.post(
+        "/api/bookings",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "service_id": svc_id,
+            "provider_id": prov_id,
+            "service_address": "14 Indiranagar, Bengaluru",
+            "city": "Bengaluru",
+            "scheduled_at": "2026-12-25T10:15:00Z",
+        },
+    )
+    assert conflict_res.status_code == 409
+
+    # Another provider cannot modify this booking
+    forbid = client.put(
+        f"/api/bookings/{booking_id}/status",
+        headers={"Authorization": f"Bearer {other_prov_token}"},
+        json={"status": "confirmed"},
+    )
+    assert forbid.status_code == 403
+
+    # Assigned provider confirms -> in_progress -> completed
+    for st in ("confirmed", "in_progress", "completed"):
+        up = client.put(
+            f"/api/bookings/{booking_id}/status",
+            headers={"Authorization": f"Bearer {prov_token}"},
+            json={"status": st},
+        )
+        assert up.status_code == 200
+        assert up.json()["status"] == st
+
+    # Customer pays
+    pay = client.post(
+        f"/api/bookings/{booking_id}/pay",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={"booking_id": booking_id, "payment_method": "upi"},
+    )
+    assert pay.status_code == 200
+    assert pay.json()["payment_status"] == "paid"
+
+    # Customer submits review
+    rev = client.post(
+        "/api/reviews",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={"booking_id": booking_id, "rating": 5, "comment": "Excellent plumbing work!"},
+    )
+    assert rev.status_code == 201
+    assert rev.json()["rating"] == 5
+
+
+def test_admin_provider_verification_workflow(client: TestClient):
+    admin_token = _login(client, "admin@gruhaseva.in", "Admin@123")
+    provs = client.get("/api/admin/providers", headers={"Authorization": f"Bearer {admin_token}"}).json()
+    pending = [p for p in provs if p["verification_status"] == "pending"]
+    assert len(pending) >= 1
+
+    target_id = pending[0]["provider_id"]
+    res = client.put(
+        f"/api/admin/providers/{target_id}/verification",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"status": "approved", "review_notes": "Documents verified cleanly"},
+    )
+    assert res.status_code == 200
+    assert res.json()["verification_status"] == "approved"
+
+
+def test_website_serving_reschedule_and_admin_transactions(client: TestClient):
+    # Static SPA website routes
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "GRUHASEVA" in home.text
+
+    js = client.get("/static/app.js")
+    assert js.status_code == 200
+    assert "routeAndRender" in js.text
+
+    css = client.get("/static/styles.css")
+    assert css.status_code == 200
+
+    logo = client.get("/static/logo.png")
+    assert logo.status_code == 200
+    assert logo.headers["content-type"].startswith("image/png")
+
+    cust_token = _login(client, "ananya@gruhaseva.in", "Customer@123")
+    admin_token = _login(client, "admin@gruhaseva.in", "Admin@123")
+
+    # Add saved location & set default
+    loc = client.post(
+        "/api/customers/locations",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "label": "Office",
+            "address_line1": "MG Road Tower 2",
+            "city": "Bengaluru",
+            "postal_code": "560001",
+        },
+    )
+    assert loc.status_code == 201
+    loc_id = loc.json()["id"]
+    set_def = client.put(
+        f"/api/customers/locations/{loc_id}/default",
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert set_def.status_code == 200
+
+    svcs = client.get("/api/services").json()
+    provs = client.get("/api/providers?verified_only=true").json()
+    bk = client.post(
+        "/api/bookings",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "service_id": svcs[0]["id"],
+            "provider_id": provs[0]["id"],
+            "service_address": "14 Indiranagar, Bengaluru",
+            "city": "Bengaluru",
+            "scheduled_at": "2026-12-28T10:00:00Z",
+        },
+    )
+    assert bk.status_code == 201
+    bk_id = bk.json()["id"]
+
+    resched = client.put(
+        f"/api/bookings/{bk_id}/reschedule",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={"scheduled_at": "2026-12-29T11:00:00Z", "reason": "Schedule change"},
+    )
+    assert resched.status_code == 200
+    assert "2026-12-29" in resched.json()["scheduled_at"]
+
+    txs = client.get("/api/admin/transactions", headers={"Authorization": f"Bearer {admin_token}"})
+    assert txs.status_code == 200
+    assert len(txs.json()) >= 1
+
+    cust_act = client.get("/api/admin/customer-activity", headers={"Authorization": f"Bearer {admin_token}"})
+    assert cust_act.status_code == 200
+    assert len(cust_act.json()) >= 3

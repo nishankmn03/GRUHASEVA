@@ -1,0 +1,34 @@
+{
+  "module": "demand_forecasting",
+  "category": "all",
+  "selected_model": "seasonal_naive_baseline",
+  "train_days": 56,
+  "test_days": 14,
+  "model_comparison": {
+    "seasonal_naive_baseline": {
+      "mae": 0.6429,
+      "rmse": 0.8864,
+      "mape": 25.0
+    },
+    "ridge_regression": {
+      "mae": 1.3035,
+      "rmse": 1.513,
+      "mape": 15.41
+    },
+    "random_forest": {
+      "mae": 1.166,
+      "rmse": 1.3255,
+      "mape": 18.53
+    },
+    "gradient_boosting": {
+      "mae": 1.1208,
+      "rmse": 1.3093,
+      "mape": 8.72
+    },
+    "sarima": {
+      "mae": 0.9357,
+      "rmse": 1.0439,
+      "mape": 21.61
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "module": "anomaly_detection",
+  "dataset_note": "Clearly labelled synthetic activity dataset (320 normal, 45 anomalous) for offline evaluation",
+  "isolation_forest": {
+    "precision": 0.3667,
+    "recall": 1.0,
+    "f1_score": 0.5366,
+    "false_positive_rate": 0.2346
+  },
+  "local_outlier_factor": {
+    "precision": 0.55,
+    "recall": 1.0,
+    "f1_score": 0.7097,
+    "false_positive_rate": 0.1111
+  }
+}

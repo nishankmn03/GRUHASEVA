@@ -1,0 +1,16 @@
+{
+  "module": "provider_recommendation",
+  "dataset_note": "Synthetic interaction queries (120 queries x 8 candidates) used for offline ranking evaluation",
+  "baseline_weighted_rules": {
+    "precision_at_3": 0.8778,
+    "recall_at_3": 0.6533,
+    "map_at_3": 0.8426,
+    "ndcg_at_3": 0.9291
+  },
+  "gradient_boosted_ranker": {
+    "precision_at_3": 0.9889,
+    "recall_at_3": 0.7367,
+    "map_at_3": 0.9889,
+    "ndcg_at_3": 0.9913
+  }
+}

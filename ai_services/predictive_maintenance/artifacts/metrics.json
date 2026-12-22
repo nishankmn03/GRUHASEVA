@@ -1,0 +1,37 @@
+{
+  "module": "predictive_maintenance",
+  "dataset_note": "Synthetic appliance maintenance dataset (500 records) used for reproducible baseline evaluation",
+  "selected_model": "random_forest",
+  "model_comparison": {
+    "random_forest": {
+      "precision": 0.9286,
+      "recall": 0.9512,
+      "f1_score": 0.9398,
+      "confusion_matrix": [
+        [
+          37,
+          6
+        ],
+        [
+          4,
+          78
+        ]
+      ]
+    },
+    "gradient_boosting": {
+      "precision": 0.9059,
+      "recall": 0.939,
+      "f1_score": 0.9222,
+      "confusion_matrix": [
+        [
+          35,
+          8
+        ],
+        [
+          5,
+          77
+        ]
+      ]
+    }
+  }
+}

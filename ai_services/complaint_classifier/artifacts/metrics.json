@@ -1,0 +1,191 @@
+{
+  "module": "complaint_classifier",
+  "dataset_size": 160,
+  "train_size": 120,
+  "test_size": 40,
+  "selected_model": "naive_bayes_baseline",
+  "classes": [
+    "appliance_repair",
+    "carpentry",
+    "cleaning",
+    "electrical",
+    "general_maintenance",
+    "painting",
+    "pest_control",
+    "plumbing"
+  ],
+  "model_comparison": {
+    "naive_bayes_baseline": {
+      "cv_macro_f1_mean": 0.4612,
+      "cv_macro_f1_std": 0.0719,
+      "test_accuracy": 0.65,
+      "test_precision_macro": 0.6875,
+      "test_recall_macro": 0.65,
+      "test_macro_f1": 0.6543,
+      "test_micro_f1": 0.65
+    },
+    "logistic_regression": {
+      "cv_macro_f1_mean": 0.4811,
+      "cv_macro_f1_std": 0.0811,
+      "test_accuracy": 0.65,
+      "test_precision_macro": 0.7041,
+      "test_recall_macro": 0.65,
+      "test_macro_f1": 0.647,
+      "test_micro_f1": 0.65
+    },
+    "linear_svm_calibrated": {
+      "cv_macro_f1_mean": 0.3905,
+      "cv_macro_f1_std": 0.0736,
+      "test_accuracy": 0.625,
+      "test_precision_macro": 0.6994,
+      "test_recall_macro": 0.625,
+      "test_macro_f1": 0.6108,
+      "test_micro_f1": 0.625
+    }
+  },
+  "confusion_matrix": [
+    [
+      2,
+      1,
+      1,
+      0,
+      0,
+      0,
+      1,
+      0
+    ],
+    [
+      0,
+      3,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      3,
+      0,
+      1,
+      0,
+      1,
+      0
+    ],
+    [
+      2,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      0,
+      4,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      5,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      3,
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      3
+    ]
+  ],
+  "classification_report": {
+    "appliance_repair": {
+      "precision": 0.5,
+      "recall": 0.4,
+      "f1-score": 0.4444444444444444,
+      "support": 5.0
+    },
+    "carpentry": {
+      "precision": 0.5,
+      "recall": 0.6,
+      "f1-score": 0.5454545454545454,
+      "support": 5.0
+    },
+    "cleaning": {
+      "precision": 0.75,
+      "recall": 0.6,
+      "f1-score": 0.6666666666666666,
+      "support": 5.0
+    },
+    "electrical": {
+      "precision": 0.75,
+      "recall": 0.6,
+      "f1-score": 0.6666666666666666,
+      "support": 5.0
+    },
+    "general_maintenance": {
+      "precision": 0.5,
+      "recall": 0.8,
+      "f1-score": 0.6153846153846154,
+      "support": 5.0
+    },
+    "painting": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 5.0
+    },
+    "pest_control": {
+      "precision": 0.5,
+      "recall": 0.6,
+      "f1-score": 0.5454545454545454,
+      "support": 5.0
+    },
+    "plumbing": {
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1-score": 0.75,
+      "support": 5.0
+    },
+    "accuracy": 0.65,
+    "macro avg": {
+      "precision": 0.6875,
+      "recall": 0.65,
+      "f1-score": 0.6542589355089354,
+      "support": 40.0
+    },
+    "weighted avg": {
+      "precision": 0.6875,
+      "recall": 0.65,
+      "f1-score": 0.6542589355089354,
+      "support": 40.0
+    }
+  }
+}

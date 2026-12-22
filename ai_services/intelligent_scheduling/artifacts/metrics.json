@@ -1,0 +1,8 @@
+{
+  "module": "intelligent_scheduling",
+  "benchmark_note": "12-job x 12-provider slot assignment simulation (cost combines travel km + wait penalty)",
+  "greedy_baseline_mean_cost": 4.1011,
+  "optimal_assignment_mean_cost": 3.2707,
+  "cost_reduction_pct": 20.25,
+  "conflict_count": 0
+}
