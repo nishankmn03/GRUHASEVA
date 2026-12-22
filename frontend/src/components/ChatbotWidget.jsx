@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { MessageSquare, Send, X, Sparkles } from "lucide-react";
 import api from "../services/api";
+import { useLanguage } from "../context/LanguageContext";
 
 export default function ChatbotWidget() {
+  const { language, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState([
     {
       sender: "bot",
-      text: "Namaste! I am the GRUHASEVA AI Assistant. Ask me about services, verified pricing, booking status, or preventive maintenance.",
+      isWelcome: true,
     },
   ]);
 
@@ -21,7 +23,11 @@ export default function ChatbotWidget() {
     setInput("");
     setBusy(true);
     try {
-      const res = await api.post("/ai/chat", { message: text, session_id: "web-widget" });
+      const res = await api.post("/ai/chat", {
+        message: text,
+        session_id: "web-widget",
+        language,
+      });
       setMessages((prev) => [
         ...prev,
         { sender: "bot", text: res.data.reply, sources: res.data.sources },
@@ -29,7 +35,7 @@ export default function ChatbotWidget() {
     } catch {
       setMessages((prev) => [
         ...prev,
-        { sender: "bot", text: "Unable to reach assistant right now. Please try again." },
+        { sender: "bot", isError: true },
       ]);
     } finally {
       setBusy(false);
@@ -44,16 +50,16 @@ export default function ChatbotWidget() {
           className="flex items-center gap-2 rounded-full bg-indigo-600 px-4 py-3 text-white shadow-xl hover:bg-indigo-700 transition cursor-pointer"
         >
           <Sparkles className="w-4 h-4" />
-          <span className="text-sm font-semibold">AI Assistant</span>
+          <span className="text-sm font-semibold">{t("chatbot.fabLabel")}</span>
         </button>
       ) : (
         <div className="w-80 sm:w-96 rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col">
           <div className="bg-indigo-600 text-white px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <MessageSquare className="w-4 h-4" />
-              <span className="font-semibold text-sm">GRUHASEVA Assistant</span>
+              <span className="font-semibold text-sm">{t("chatbot.title")}</span>
             </div>
-            <button onClick={() => setOpen(false)} className="hover:opacity-80 cursor-pointer">
+            <button onClick={() => setOpen(false)} aria-label={t("common.close")} className="hover:opacity-80 cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -70,10 +76,10 @@ export default function ChatbotWidget() {
                       : "bg-white border border-slate-200 text-slate-800"
                   }`}
                 >
-                  {m.text}
+                  {m.isWelcome ? t("chatbot.welcome") : m.isError ? t("chatbot.error") : m.text}
                   {m.sources && (
                     <div className="mt-1 text-[10px] text-slate-400">
-                      Source: {m.sources.join(", ")}
+                      {t("chatbot.source")}: {m.sources.join(", ")}
                     </div>
                   )}
                 </div>
@@ -85,12 +91,13 @@ export default function ChatbotWidget() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about services, prices, bookings..."
+              placeholder={t("chatbot.placeholder")}
               className="flex-1 text-xs px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <button
               type="submit"
               disabled={busy}
+              aria-label={t("common.send")}
               className="bg-indigo-600 text-white px-3 py-2 rounded-lg hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />

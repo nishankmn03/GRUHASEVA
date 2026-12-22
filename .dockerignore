@@ -8,6 +8,8 @@ __pycache__/
 *.sqlite
 *.sqlite3
 .env
+.env.*
+!.env.example
 .pytest_cache/
 frontend/node_modules/
 frontend/dist/
@@ -15,3 +17,6 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 tests/
 docs/
+*.log
+.DS_Store
+Thumbs.db

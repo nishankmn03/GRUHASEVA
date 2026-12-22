@@ -8,11 +8,11 @@ import {
   Cpu,
 } from "lucide-react";
 import DashboardLayout from "../../layouts/DashboardLayout";
+import { useLanguage } from "../../context/LanguageContext";
 import api from "../../services/api";
 
-const NAV_ITEMS = [{ to: "/admin", label: "Admin Control Center" }];
-
 export default function AdminDashboard() {
+  const { t, formatStatus, formatRole, language } = useLanguage();
   const [tab, setTab] = useState("overview");
   const [summary, setSummary] = useState(null);
   const [analytics, setAnalytics] = useState(null);
@@ -23,6 +23,7 @@ export default function AdminDashboard() {
   const [anomalies, setAnomalies] = useState([]);
   const [aiMonitor, setAiMonitor] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [actionMsg, setActionMsg] = useState(null);
 
   const [anomalyForm, setAnomalyForm] = useState({
     bookings_last_24h: 8,
@@ -33,6 +34,9 @@ export default function AdminDashboard() {
     avg_booking_value: 3200,
   });
   const [anomalyResult, setAnomalyResult] = useState(null);
+
+  const navItems = [{ to: "/admin", label: t("nav.adminControlCenter") }];
+  const timeLocale = language === "kn" ? "kn-IN" : "en-IN";
 
   const loadAll = useCallback(async () => {
     try {
@@ -67,60 +71,79 @@ export default function AdminDashboard() {
   }, [loadAll]);
 
   const handleVerifyProvider = async (providerId, status) => {
-    await api.put(`/admin/providers/${providerId}/verification`, {
-      status,
-      review_notes: `Reviewed by admin (${status})`,
-    });
-    loadAll();
+    try {
+      await api.put(`/admin/providers/${providerId}/verification`, {
+        status,
+        review_notes: `Reviewed by admin (${status})`,
+      });
+      setActionMsg({ key: "admin.verificationUpdated" });
+      loadAll();
+    } catch {
+      setActionMsg({ key: "admin.actionFailed" });
+    }
   };
 
   const handleToggleUser = async (userId, isActive) => {
-    await api.put(`/admin/users/${userId}/status`, { is_active: !isActive });
-    loadAll();
+    try {
+      await api.put(`/admin/users/${userId}/status`, { is_active: !isActive });
+      setActionMsg({ key: "admin.userStatusUpdated" });
+      loadAll();
+    } catch {
+      setActionMsg({ key: "admin.actionFailed" });
+    }
   };
 
   const handleRunAnomalyScan = async (e) => {
     e.preventDefault();
-    const res = await api.post("/ai/detect-anomaly", anomalyForm);
-    setAnomalyResult(res.data);
-    loadAll();
+    try {
+      const res = await api.post("/ai/detect-anomaly", anomalyForm);
+      setAnomalyResult(res.data);
+      loadAll();
+    } catch {
+      setActionMsg({ key: "admin.actionFailed" });
+    }
   };
 
   const handleReviewAnomaly = async (id, reviewStatus) => {
-    await api.put(`/admin/suspicious-activities/${id}`, { review_status: reviewStatus });
-    loadAll();
+    try {
+      await api.put(`/admin/suspicious-activities/${id}`, { review_status: reviewStatus });
+      setActionMsg({ key: "admin.anomalyUpdated" });
+      loadAll();
+    } catch {
+      setActionMsg({ key: "admin.actionFailed" });
+    }
   };
 
   return (
-    <DashboardLayout title="Administrator Console" navItems={NAV_ITEMS}>
+    <DashboardLayout title={t("admin.portalTitle")} navItems={navItems}>
       {summary && (
         <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500">Users / Providers</div>
+            <div className="text-xs text-slate-500">{t("admin.usersProviders")}</div>
             <div className="text-xl font-extrabold text-slate-900 mt-1">
               {summary.total_users} / {summary.total_providers}
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500">Pending Verifications</div>
+            <div className="text-xs text-slate-500">{t("admin.pendingVerifications")}</div>
             <div className="text-xl font-extrabold text-amber-600 mt-1">
               {summary.pending_verifications}
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500">Bookings (Completed)</div>
+            <div className="text-xs text-slate-500">{t("admin.bookingsCompleted")}</div>
             <div className="text-xl font-extrabold text-slate-900 mt-1">
               {summary.total_bookings} ({summary.completed_bookings})
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500">Gross Revenue</div>
+            <div className="text-xs text-slate-500">{t("admin.grossRevenue")}</div>
             <div className="text-xl font-extrabold text-emerald-700 mt-1">
               ₹{summary.gross_revenue_inr}
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500">Open Anomaly Alerts</div>
+            <div className="text-xs text-slate-500">{t("admin.openAnomalyAlerts")}</div>
             <div className="text-xl font-extrabold text-rose-600 mt-1">
               {summary.open_anomalies}
             </div>
@@ -128,13 +151,19 @@ export default function AdminDashboard() {
         </div>
       )}
 
+      {actionMsg && (
+        <div className="mb-4 p-3 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-semibold">
+          {t(actionMsg.key)}
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-2 mb-6">
         {[
-          ["overview", "Analytics & Demand Forecast"],
-          ["providers", "Provider Verification"],
-          ["anomalies", "Fraud & Anomaly Monitor"],
-          ["users", "Users & Bookings"],
-          ["ai", "AI Monitoring & Audit Logs"],
+          ["overview", t("admin.tabOverview")],
+          ["providers", t("admin.tabProviders")],
+          ["anomalies", t("admin.tabAnomalies")],
+          ["users", t("admin.tabUsers")],
+          ["ai", t("admin.tabAi")],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -154,7 +183,7 @@ export default function AdminDashboard() {
         <div className="grid lg:grid-cols-2 gap-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
-              <BarChart3 className="w-4 h-4 text-indigo-600" /> Bookings &amp; Value by Category
+              <BarChart3 className="w-4 h-4 text-indigo-600" /> {t("admin.bookingsByCategory")}
             </h2>
             <div className="space-y-3">
               {analytics?.bookings_by_category?.map((row) => (
@@ -162,7 +191,7 @@ export default function AdminDashboard() {
                   <div className="flex justify-between text-xs font-semibold mb-1">
                     <span>{row.category}</span>
                     <span>
-                      {row.count} bookings · ₹{row.value_inr}
+                      {t("common.bookingsCount", { count: row.count })} · ₹{row.value_inr}
                     </span>
                   </div>
                   <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -178,18 +207,20 @@ export default function AdminDashboard() {
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-2">
-              <TrendingUp className="w-4 h-4 text-indigo-600" /> 14-Day Demand Forecast
+              <TrendingUp className="w-4 h-4 text-indigo-600" /> {t("admin.demandForecast")}
             </h2>
             {forecast && (
               <>
                 <div className="text-xs text-slate-500 mb-3">
-                  Model Selected: <b className="text-indigo-700">{forecast.model_used}</b>
+                  {t("admin.modelSelected")}: <b className="text-indigo-700">{forecast.model_used}</b>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-64 overflow-y-auto">
                   {forecast.forecast_points?.map((pt) => (
                     <div key={pt.date} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
                       <div className="text-slate-500">{pt.date}</div>
-                      <div className="font-bold text-slate-900">{pt.predicted_bookings} bookings</div>
+                      <div className="font-bold text-slate-900">
+                        {t("common.bookingsCount", { count: pt.predicted_bookings })}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -202,16 +233,16 @@ export default function AdminDashboard() {
       {tab === "providers" && (
         <div className="bg-white rounded-2xl border border-slate-200 p-5 overflow-x-auto">
           <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
-            <CheckCircle className="w-4 h-4 text-emerald-600" /> Provider Verification Queue
+            <CheckCircle className="w-4 h-4 text-emerald-600" /> {t("admin.providerQueue")}
           </h2>
           <table className="w-full text-xs text-left">
             <thead className="text-slate-500 border-b border-slate-200">
               <tr>
-                <th className="py-2">Provider</th>
-                <th>Business</th>
-                <th>Document</th>
-                <th>Status</th>
-                <th>Action</th>
+                <th className="py-2">{t("admin.colProvider")}</th>
+                <th>{t("admin.colBusiness")}</th>
+                <th>{t("admin.colDocument")}</th>
+                <th>{t("common.status")}</th>
+                <th>{t("common.action")}</th>
               </tr>
             </thead>
             <tbody>
@@ -223,8 +254,8 @@ export default function AdminDashboard() {
                     {p.document_type || "-"} ({p.document_number_masked || "-"})
                   </td>
                   <td>
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold uppercase">
-                      {p.verification_status}
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold">
+                      {formatStatus(p.verification_status)}
                     </span>
                   </td>
                   <td className="space-x-2">
@@ -232,13 +263,13 @@ export default function AdminDashboard() {
                       onClick={() => handleVerifyProvider(p.provider_id, "approved")}
                       className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
                     >
-                      Approve
+                      {t("common.approve")}
                     </button>
                     <button
                       onClick={() => handleVerifyProvider(p.provider_id, "rejected")}
                       className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer"
                     >
-                      Reject
+                      {t("common.reject")}
                     </button>
                   </td>
                 </tr>
@@ -252,33 +283,35 @@ export default function AdminDashboard() {
         <div className="grid lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5">
             <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
-              <ShieldAlert className="w-4 h-4 text-rose-600" /> Flagged Suspicious Activity
+              <ShieldAlert className="w-4 h-4 text-rose-600" /> {t("admin.flaggedActivity")}
             </h2>
             <div className="space-y-3">
               {anomalies.length === 0 ? (
-                <div className="text-xs text-slate-500">No suspicious activity alerts recorded.</div>
+                <div className="text-xs text-slate-500">{t("admin.noAnomalies")}</div>
               ) : (
                 anomalies.map((a) => (
-                  <div key={a.id} className="p-3.5 rounded-xl border border-slate-200 flex justify-between items-center text-xs">
+                  <div key={a.id} className="p-3.5 rounded-xl border border-slate-200 flex flex-wrap justify-between items-center gap-2 text-xs">
                     <div>
                       <div className="font-bold text-slate-900">
-                        {a.activity_type} · Risk {(a.risk_score * 100).toFixed(0)}%
+                        {a.activity_type} · {t("admin.riskLabel")} {(a.risk_score * 100).toFixed(0)}%
                       </div>
-                      <div className="text-slate-500">{a.details_json}</div>
-                      <div className="text-[11px] text-slate-400">Status: {a.review_status}</div>
+                      <div className="text-slate-500 break-all">{a.details_json}</div>
+                      <div className="text-[11px] text-slate-400">
+                        {t("common.status")}: {formatStatus(a.review_status)}
+                      </div>
                     </div>
                     <div className="flex gap-2">
                       <button
                         onClick={() => handleReviewAnomaly(a.id, "dismissed")}
                         className="px-2.5 py-1 rounded-lg border border-slate-300 font-semibold cursor-pointer"
                       >
-                        Dismiss
+                        {t("common.dismiss")}
                       </button>
                       <button
                         onClick={() => handleReviewAnomaly(a.id, "investigating")}
                         className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-semibold cursor-pointer"
                       >
-                        Investigate
+                        {t("common.investigate")}
                       </button>
                     </div>
                   </div>
@@ -288,10 +321,12 @@ export default function AdminDashboard() {
           </div>
 
           <form onSubmit={handleRunAnomalyScan} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 h-fit">
-            <h3 className="font-bold text-sm text-slate-900">Run Isolation Forest Risk Scan</h3>
+            <h3 className="font-bold text-sm text-slate-900">{t("admin.runRiskScan")}</h3>
             {Object.entries(anomalyForm).map(([k, val]) => (
               <div key={k}>
-                <label className="text-[11px] font-semibold text-slate-600 block">{k}</label>
+                <label className="text-[11px] font-semibold text-slate-600 block">
+                  {t(`admin.anomalyFields.${k}`)}
+                </label>
                 <input
                   type="number"
                   value={val}
@@ -300,13 +335,14 @@ export default function AdminDashboard() {
                 />
               </div>
             ))}
-            <button type="submit" className="w-full py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">
-              Evaluate Risk Score
+            <button type="submit" className="w-full py-2 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer">
+              {t("admin.evaluateRiskScore")}
             </button>
             {anomalyResult && (
               <div className="p-3 rounded-xl bg-rose-50 text-xs text-rose-900">
                 <div>
-                  <b>Risk:</b> {(anomalyResult.risk_score * 100).toFixed(1)}% ({anomalyResult.risk_level})
+                  <b>{t("admin.riskLabel")}:</b> {(anomalyResult.risk_score * 100).toFixed(1)}% (
+                  {formatStatus(anomalyResult.risk_level)})
                 </div>
                 <div className="mt-1">{anomalyResult.indicators.join("; ")}</div>
                 <div className="mt-1 text-[10px] opacity-80">{anomalyResult.advisory_note}</div>
@@ -320,30 +356,30 @@ export default function AdminDashboard() {
         <div className="grid lg:grid-cols-2 gap-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-5 overflow-x-auto">
             <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
-              <Users className="w-4 h-4 text-indigo-600" /> Platform Users
+              <Users className="w-4 h-4 text-indigo-600" /> {t("admin.platformUsers")}
             </h2>
             <table className="w-full text-xs text-left">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2">Name</th>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th>Action</th>
+                  <th className="py-2">{t("common.name")}</th>
+                  <th>{t("common.role")}</th>
+                  <th>{t("common.status")}</th>
+                  <th>{t("common.action")}</th>
                 </tr>
               </thead>
               <tbody>
                 {users.map((u) => (
                   <tr key={u.id} className="border-b border-slate-100">
                     <td className="py-2 font-semibold">{u.full_name}</td>
-                    <td className="uppercase">{u.role}</td>
-                    <td>{u.is_active ? "Active" : "Disabled"}</td>
+                    <td>{formatRole(u.role)}</td>
+                    <td>{u.is_active ? t("common.active") : t("common.disabled")}</td>
                     <td>
                       {u.role !== "admin" && (
                         <button
                           onClick={() => handleToggleUser(u.id, u.is_active)}
                           className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 font-semibold cursor-pointer"
                         >
-                          {u.is_active ? "Disable" : "Enable"}
+                          {u.is_active ? t("common.disable") : t("common.enable")}
                         </button>
                       )}
                     </td>
@@ -354,7 +390,7 @@ export default function AdminDashboard() {
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 overflow-x-auto">
-            <h2 className="font-bold text-slate-900 mb-3">Recent Bookings</h2>
+            <h2 className="font-bold text-slate-900 mb-3">{t("admin.recentBookings")}</h2>
             <div className="space-y-2 max-h-96 overflow-y-auto">
               {bookings.slice(0, 20).map((b) => (
                 <div key={b.id} className="p-2.5 rounded-xl bg-slate-50 text-xs flex justify-between">
@@ -363,7 +399,7 @@ export default function AdminDashboard() {
                     <div className="text-[11px] text-slate-500">{b.customer_name}</div>
                   </div>
                   <div className="text-right">
-                    <span className="uppercase font-bold">{b.status}</span>
+                    <span className="font-bold">{formatStatus(b.status)}</span>
                     <div>₹{b.quoted_price}</div>
                   </div>
                 </div>
@@ -377,7 +413,7 @@ export default function AdminDashboard() {
         <div className="grid lg:grid-cols-2 gap-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
-              <Cpu className="w-4 h-4 text-indigo-600" /> Registered AI/ML Models &amp; Inference Logs
+              <Cpu className="w-4 h-4 text-indigo-600" /> {t("admin.registeredModels")}
             </h2>
             <div className="space-y-2 mb-4">
               {aiMonitor?.model_versions?.map((m) => (
@@ -385,11 +421,13 @@ export default function AdminDashboard() {
                   <div className="font-bold text-indigo-900">
                     {m.module_name} ({m.version_tag})
                   </div>
-                  <div className="text-indigo-700">Algorithm: {m.algorithm_name}</div>
+                  <div className="text-indigo-700">
+                    {t("admin.algorithm")}: {m.algorithm_name}
+                  </div>
                 </div>
               ))}
             </div>
-            <div className="text-xs font-bold text-slate-700 mb-2">Recent Inference Predictions</div>
+            <div className="text-xs font-bold text-slate-700 mb-2">{t("admin.recentPredictions")}</div>
             <div className="space-y-1.5 max-h-64 overflow-y-auto text-xs">
               {aiMonitor?.recent_predictions?.map((p) => (
                 <div key={p.id} className="p-2 rounded bg-slate-50">
@@ -400,7 +438,7 @@ export default function AdminDashboard() {
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
-            <h2 className="font-bold text-slate-900 mb-3">Security Audit Logs</h2>
+            <h2 className="font-bold text-slate-900 mb-3">{t("admin.securityAuditLogs")}</h2>
             <div className="space-y-1.5 max-h-96 overflow-y-auto text-xs">
               {auditLogs.map((l) => (
                 <div key={l.id} className="p-2 rounded bg-slate-50 flex justify-between">
@@ -408,7 +446,7 @@ export default function AdminDashboard() {
                     <b>{l.action}</b> ({l.target_type} #{l.target_id})
                   </span>
                   <span className="text-slate-400">
-                    {new Date(l.created_at).toLocaleTimeString()}
+                    {new Date(l.created_at).toLocaleTimeString(timeLocale)}
                   </span>
                 </div>
               ))}

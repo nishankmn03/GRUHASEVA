@@ -1,0 +1,64 @@
+# Render Zero-Budget Blueprint for GRUHASEVA (ಗೃಹಸೇವೆ)
+# Architecture:
+#   - FastAPI Backend: Render Free Docker Web Service
+#   - React Frontend:  Render Static Site (Free)
+#   - Database:        External free-tier PostgreSQL (Neon or Supabase) via DATABASE_URL
+#
+# NOTE: No paid Render PostgreSQL or Persistent Disk is provisioned here.
+#       Set DATABASE_URL, CORS_ORIGINS, and VITE_API_BASE_URL in the Render Dashboard.
+
+services:
+  - type: web
+    name: gruhaseva-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./infrastructure/docker/backend.Dockerfile
+    dockerContext: .
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: APP_NAME
+        value: GRUHASEVA
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: API_PREFIX
+        value: /api
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "120"
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: AUTO_SEED_DEMO_DATA
+        value: "false"
+      - key: UPLOAD_DIR
+        value: /app/backend/uploads
+      - key: UPLOAD_STORAGE_BACKEND
+        value: local
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "10"
+
+  - type: web
+    name: gruhaseva-frontend
+    runtime: static
+    rootDir: frontend
+    branch: main
+    autoDeploy: true
+    buildCommand: npm install --no-audit --no-fund && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_WS_BASE_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

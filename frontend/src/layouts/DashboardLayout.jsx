@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Bell, LogOut, Home, Menu, X } from "lucide-react";
+import { Bell, LogOut, Menu, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 import { useWebSocket } from "../hooks/useWebSocket";
 import api from "../services/api";
 import ChatbotWidget from "../components/ChatbotWidget";
+import LanguageSwitcher from "../components/LanguageSwitcher";
 
 export default function DashboardLayout({ title, navItems, children }) {
   const { user, logout } = useAuth();
+  const { t, formatRole } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const [notifications, setNotifications] = useState([]);
@@ -51,21 +54,22 @@ export default function DashboardLayout({ title, navItems, children }) {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileMenu(!mobileMenu)}
+              aria-label={t("nav.menu")}
               className="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100"
             >
               {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <Link to="/" className="flex items-center gap-2">
-              <img src="/logo.png" alt="GRUHASEVA Logo" className="w-9 h-9 rounded-xl object-cover border border-slate-200" />
-              <div>
+            <Link to="/" className="flex items-center gap-2 min-w-0">
+              <img src="/logo.png" alt="GRUHASEVA Logo" className="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0" />
+              <div className="truncate">
                 <div className="text-sm font-extrabold tracking-tight text-slate-900">
-                  GRUHASEVA <span className="text-indigo-600">ಗೃಹಸೇವೆ</span>
+                  {t("brand.name")} <span className="text-indigo-600">{t("brand.kannada")}</span>
                 </div>
-                <div className="text-[11px] text-slate-500">{title}</div>
+                <div className="text-[11px] text-slate-500 truncate">{title}</div>
               </div>
             </Link>
           </div>
@@ -89,9 +93,12 @@ export default function DashboardLayout({ title, navItems, children }) {
             })}
           </nav>
 
-          <div className="flex items-center gap-3 relative">
+          <div className="flex items-center gap-2 sm:gap-3 relative shrink-0">
+            <LanguageSwitcher />
+
             <button
               onClick={() => setShowNotifs(!showNotifs)}
+              aria-label={t("nav.notifications")}
               className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
             >
               <Bell className="w-5 h-5" />
@@ -104,9 +111,9 @@ export default function DashboardLayout({ title, navItems, children }) {
 
             {showNotifs && (
               <div className="absolute right-0 top-12 w-80 bg-white rounded-xl border border-slate-200 shadow-xl p-3 z-50 max-h-80 overflow-y-auto">
-                <div className="text-xs font-bold text-slate-800 mb-2">Notifications</div>
+                <div className="text-xs font-bold text-slate-800 mb-2">{t("nav.notifications")}</div>
                 {notifications.length === 0 ? (
-                  <div className="text-xs text-slate-500 py-4 text-center">No notifications</div>
+                  <div className="text-xs text-slate-500 py-4 text-center">{t("nav.noNotifications")}</div>
                 ) : (
                   notifications.slice(0, 8).map((n) => (
                     <div
@@ -127,7 +134,7 @@ export default function DashboardLayout({ title, navItems, children }) {
             <div className="hidden sm:block text-right">
               <div className="text-xs font-semibold text-slate-800">{user?.full_name}</div>
               <div className="text-[10px] uppercase tracking-wider text-indigo-600 font-bold">
-                {user?.role}
+                {formatRole(user?.role)}
               </div>
             </div>
 
@@ -136,7 +143,7 @@ export default function DashboardLayout({ title, navItems, children }) {
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Logout</span>
+              <span className="hidden sm:inline">{t("nav.logout")}</span>
             </button>
           </div>
         </div>

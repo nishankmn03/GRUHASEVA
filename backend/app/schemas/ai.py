@@ -61,6 +61,7 @@ class DamageClassifyResponse(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1500)
     session_id: Optional[str] = Field(default="default", max_length=64)
+    language: Optional[str] = Field(default="en", pattern="^(en|kn)$")
 
 
 class ChatResponse(BaseModel):

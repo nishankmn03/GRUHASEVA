@@ -173,6 +173,7 @@ def api_chat(
         db=db,
         current_user=current_user,
         session_id=payload.session_id or "default",
+        language=payload.language or "en",
     )
     db.add(
         ChatbotConversation(

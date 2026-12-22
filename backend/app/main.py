@@ -2,12 +2,14 @@
 
 from contextlib import asynccontextmanager
 import json
+import logging
 from pathlib import Path
 import sys
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 # Ensure repository root is on sys.path so `ai_services` package imports cleanly
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -23,6 +25,7 @@ from app.models.intelligence import ModelVersion
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.routers import admin, ai, auth, bookings, communication, customers, providers, reviews, services
 
+logger = logging.getLogger("gruhaseva")
 settings = get_settings()
 
 
@@ -51,10 +54,22 @@ def _sync_model_versions(db) -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+    if settings.is_production:
+        if settings.using_default_jwt_secret:
+            logger.warning("SECURITY WARNING: Default/placeholder JWT_SECRET_KEY detected in production.")
+        if settings.normalized_database_url.startswith("sqlite"):
+            logger.warning(
+                "STORAGE WARNING: Using SQLite in production. Configure a persistent PostgreSQL DATABASE_URL."
+            )
+        if settings.UPLOAD_STORAGE_BACKEND == "local":
+            logger.warning(
+                "STORAGE WARNING: Local container uploads are ephemeral on free PaaS hosts."
+            )
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed_database(db)
+        if settings.AUTO_SEED_DEMO_DATA:
+            seed_database(db)
         _sync_model_versions(db)
     finally:
         db.close()
@@ -94,7 +109,26 @@ app.include_router(ai.router, prefix=settings.API_PREFIX)
 
 @app.get("/health", tags=["System"])
 def health_check():
-    return {"status": "healthy", "service": "GRUHASEVA Backend API", "version": "1.0.0"}
+    db_status = "connected"
+    status_code = 200
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception:
+        db_status = "unavailable"
+        status_code = 503
+
+    payload = {
+        "status": "healthy" if status_code == 200 else "degraded",
+        "service": "GRUHASEVA Backend API",
+        "version": "1.0.0",
+        "database": db_status,
+        "upload_storage": settings.UPLOAD_STORAGE_BACKEND,
+        "ephemeral_uploads": settings.UPLOAD_STORAGE_BACKEND == "local" and settings.is_production,
+    }
+    if status_code != 200:
+        return JSONResponse(status_code=status_code, content=payload)
+    return payload
 
 
 FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"

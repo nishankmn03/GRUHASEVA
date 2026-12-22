@@ -104,7 +104,12 @@ async def upload_damage_image(
     fname = f"dmg_{current_user.id}_{uuid.uuid4().hex[:10]}{ext}"
     dest = upload_dir / fname
     dest.write_bytes(content)
-    return {"image_path": f"/uploads/damage/{fname}", "filename": fname}
+    return {
+        "image_path": f"/uploads/damage/{fname}",
+        "filename": fname,
+        "storage_backend": settings.UPLOAD_STORAGE_BACKEND,
+        "persistent": settings.UPLOAD_STORAGE_BACKEND != "local" or not settings.is_production,
+    }
 
 
 @router.post("", response_model=BookingOut, status_code=status.HTTP_201_CREATED)

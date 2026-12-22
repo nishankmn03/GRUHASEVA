@@ -1,21 +1,28 @@
 import { useEffect, useRef } from "react";
+import { getWebSocketUrl } from "../services/api";
 
 export function useWebSocket(onEvent) {
   const wsRef = useRef(null);
+  const onEventRef = useRef(onEvent);
+
+  useEffect(() => {
+    onEventRef.current = onEvent;
+  }, [onEvent]);
 
   useEffect(() => {
     const token = localStorage.getItem("gruhaseva_token");
     if (!token) return undefined;
 
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/api/ws/${token}`;
+    const wsUrl = getWebSocketUrl(token);
+    if (!wsUrl) return undefined;
+
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
     ws.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data);
-        if (onEvent) onEvent(parsed);
+        if (onEventRef.current) onEventRef.current(parsed);
       } catch {
         // ignore malformed frames
       }
@@ -31,7 +38,7 @@ export function useWebSocket(onEvent) {
       clearInterval(ping);
       ws.close();
     };
-  }, [onEvent]);
+  }, []);
 
   return wsRef;
 }

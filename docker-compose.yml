@@ -24,10 +24,18 @@ services:
     container_name: gruhaseva-backend
     restart: unless-stopped
     env_file:
-      - .env.example
+      - path: .env
+        required: false
     environment:
+      APP_ENV: ${APP_ENV:-development}
+      DEBUG: ${DEBUG:-true}
+      PORT: "8000"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-gruhaseva-local-docker-dev-secret-change-in-prod}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-gruhaseva}:${POSTGRES_PASSWORD:-gruhaseva_pass}@postgres:5432/${POSTGRES_DB:-gruhaseva_db}
-      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      AUTO_SEED_DEMO_DATA: ${AUTO_SEED_DEMO_DATA:-true}
+      UPLOAD_DIR: /app/backend/uploads
+      UPLOAD_STORAGE_BACKEND: local
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173}
     ports:
       - "8000:8000"
     depends_on:
@@ -35,17 +43,27 @@ services:
         condition: service_healthy
     volumes:
       - uploads_data:/app/backend/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 25s
+      retries: 3
 
   frontend:
     build:
       context: .
       dockerfile: infrastructure/docker/frontend.Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        VITE_WS_BASE_URL: ${VITE_WS_BASE_URL:-}
     container_name: gruhaseva-frontend
     restart: unless-stopped
     ports:
       - "3000:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:

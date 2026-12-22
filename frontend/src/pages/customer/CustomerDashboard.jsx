@@ -13,12 +13,13 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import DashboardLayout from "../../layouts/DashboardLayout";
+import LanguageSwitcher from "../../components/LanguageSwitcher";
+import { useLanguage } from "../../context/LanguageContext";
 import api from "../../services/api";
 import { useWebSocket } from "../../hooks/useWebSocket";
 
-const NAV_ITEMS = [{ to: "/customer", label: "Customer Workspace" }];
-
 export default function CustomerDashboard() {
+  const { t, formatStatus, formatCategory, language } = useLanguage();
   const [tab, setTab] = useState("discover");
   const [categories, setCategories] = useState([]);
   const [services, setServices] = useState([]);
@@ -30,6 +31,7 @@ export default function CustomerDashboard() {
   const [nlpResult, setNlpResult] = useState(null);
   const [cvResult, setCvResult] = useState(null);
   const [uploadedDamagePath, setUploadedDamagePath] = useState(null);
+  const [uploadError, setUploadError] = useState("");
 
   // Recommendations & Scheduling
   const [providers, setProviders] = useState([]);
@@ -40,7 +42,7 @@ export default function CustomerDashboard() {
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("Bengaluru");
   const [scheduleSuggestion, setScheduleSuggestion] = useState(null);
-  const [bookingMsg, setBookingMsg] = useState("");
+  const [bookingMsg, setBookingMsg] = useState(null);
 
   // Bookings, Reviews, Chat, Appliances, Profile
   const [bookings, setBookings] = useState([]);
@@ -48,6 +50,8 @@ export default function CustomerDashboard() {
   const [predictions, setPredictions] = useState([]);
   const [records, setRecords] = useState([]);
   const [profile, setProfile] = useState(null);
+  const [profileMsg, setProfileMsg] = useState(null);
+  const [applianceMsg, setApplianceMsg] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [activeConvId, setActiveConvId] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
@@ -62,6 +66,8 @@ export default function CustomerDashboard() {
   });
 
   const [reviewForm, setReviewForm] = useState({ booking_id: null, rating: 5, comment: "" });
+
+  const navItems = [{ to: "/customer", label: t("nav.customerWorkspace") }];
 
   const loadAll = useCallback(async () => {
     try {
@@ -134,21 +140,29 @@ export default function CustomerDashboard() {
   const handleDamageUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    const [cvResData, uploadRes] = await Promise.all([
-      api.post("/ai/classify-damage", fd),
-      api.post("/bookings/upload-damage", fd),
-    ]);
-    setCvResult(cvResData.data);
-    setUploadedDamagePath(uploadRes.data.image_path);
-    if (!cvResData.data.requires_manual_selection) {
-      setSelectedCategory(cvResData.data.category_slug);
+    setUploadError("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const [cvResData, uploadRes] = await Promise.all([
+        api.post("/ai/classify-damage", fd),
+        api.post("/bookings/upload-damage", fd),
+      ]);
+      setCvResult(cvResData.data);
+      setUploadedDamagePath(uploadRes.data.image_path);
+      if (!cvResData.data.requires_manual_selection) {
+        setSelectedCategory(cvResData.data.category_slug);
+      }
+    } catch (err) {
+      setUploadError(err.response?.data?.detail || t("customer.uploadFailed"));
     }
   };
 
   const handleSmartSchedule = async () => {
-    if (!selectedServiceId) return;
+    if (!selectedServiceId) {
+      setBookingMsg({ key: "customer.selectServiceRequired" });
+      return;
+    }
     const res = await api.post("/ai/schedule", {
       service_id: Number(selectedServiceId),
       preferred_date: scheduledDate,
@@ -163,7 +177,11 @@ export default function CustomerDashboard() {
 
   const handleCreateBooking = async (e) => {
     e.preventDefault();
-    setBookingMsg("");
+    setBookingMsg(null);
+    if (!selectedServiceId) {
+      setBookingMsg({ key: "customer.selectServiceRequired" });
+      return;
+    }
     try {
       const iso = `${scheduledDate}T${String(scheduledHour).padStart(2, "0")}:00:00Z`;
       const res = await api.post("/bookings", {
@@ -176,21 +194,23 @@ export default function CustomerDashboard() {
         predicted_category: nlpResult?.predicted_category || cvResult?.suggested_service_category || null,
         damage_image_path: uploadedDamagePath,
       });
-      setBookingMsg(`Booking ${res.data.booking_code} created successfully!`);
+      setBookingMsg({ key: "customer.bookingCreated", vars: { code: res.data.booking_code } });
       loadAll();
       setTab("bookings");
     } catch (err) {
-      setBookingMsg(err.response?.data?.detail || "Unable to create booking");
+      const detail = err.response?.data?.detail;
+      setBookingMsg(detail ? { raw: detail } : { key: "customer.bookingFailed" });
     }
   };
 
   const handlePay = async (bookingId) => {
     await api.post(`/bookings/${bookingId}/pay`, { booking_id: bookingId, payment_method: "upi" });
+    setBookingMsg({ key: "customer.paymentSuccess" });
     loadAll();
   };
 
   const handleCancel = async (bookingId) => {
-    const reason = window.prompt("Enter cancellation reason:");
+    const reason = window.prompt(t("customer.cancelReasonPrompt"));
     if (!reason) return;
     await api.post(`/bookings/${bookingId}/cancel`, { reason });
     loadAll();
@@ -200,6 +220,7 @@ export default function CustomerDashboard() {
     e.preventDefault();
     await api.post("/reviews", reviewForm);
     setReviewForm({ booking_id: null, rating: 5, comment: "" });
+    setBookingMsg({ key: "customer.reviewSaved" });
     loadAll();
   };
 
@@ -230,13 +251,20 @@ export default function CustomerDashboard() {
       installation_date: "2024-06-01",
       usage_hours_per_day: 5,
     });
+    setApplianceMsg({ key: "customer.applianceAdded" });
     loadAll();
   };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     await api.put("/customers/profile", profile);
+    setProfileMsg({ key: "customer.profileSaved" });
     loadAll();
+  };
+
+  const renderMsg = (msg) => {
+    if (!msg) return null;
+    return msg.raw || t(msg.key, msg.vars);
   };
 
   const filteredServices = services.filter((s) => {
@@ -248,15 +276,17 @@ export default function CustomerDashboard() {
     return matchCat && matchQ;
   });
 
+  const dateLocale = language === "kn" ? "kn-IN" : "en-IN";
+
   return (
-    <DashboardLayout title="Customer Portal" navItems={NAV_ITEMS}>
+    <DashboardLayout title={t("customer.portalTitle")} navItems={navItems}>
       <div className="flex flex-wrap gap-2 mb-6">
         {[
-          ["discover", "Discover & Book (AI)"],
-          ["bookings", `My Bookings (${bookings.length})`],
-          ["maintenance", "Predictive Maintenance"],
-          ["messages", "Messages"],
-          ["profile", "Profile & Addresses"],
+          ["discover", t("customer.tabDiscover")],
+          ["bookings", t("customer.tabBookings", { count: bookings.length })],
+          ["maintenance", t("customer.tabMaintenance")],
+          ["messages", t("customer.tabMessages")],
+          ["profile", t("customer.tabProfile")],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -277,18 +307,18 @@ export default function CustomerDashboard() {
           <div className="lg:col-span-2 space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
-                <Sparkles className="w-4 h-4 text-indigo-600" /> AI Issue &amp; Damage Analyzer
+                <Sparkles className="w-4 h-4 text-indigo-600" /> {t("customer.aiAnalyzerTitle")}
               </h2>
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">
-                    Describe your household problem (NLP)
+                    {t("customer.nlpLabel")}
                   </label>
                   <textarea
                     rows={3}
                     value={issueText}
                     onChange={(e) => setIssueText(e.target.value)}
-                    placeholder="e.g., Ceiling fan humming and MCB tripping..."
+                    placeholder={t("customer.nlpPlaceholder")}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                   />
                   <button
@@ -296,27 +326,32 @@ export default function CustomerDashboard() {
                     onClick={handleClassifyIssue}
                     className="mt-2 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
                   >
-                    Detect Category (NLP)
+                    {t("customer.detectCategory")}
                   </button>
                   {nlpResult && (
                     <div className="mt-2 p-2.5 rounded-lg bg-indigo-50 text-xs text-indigo-900">
-                      <b>{nlpResult.predicted_category}</b> ({(nlpResult.confidence * 100).toFixed(1)}%)
+                      <b>{formatCategory(nlpResult.category_slug, nlpResult.predicted_category)}</b>{" "}
+                      ({(nlpResult.confidence * 100).toFixed(1)}%)
                     </div>
                   )}
                 </div>
 
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">
-                    Upload damage photo (Computer Vision)
+                    {t("customer.cvLabel")}
                   </label>
                   <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-4 cursor-pointer hover:bg-slate-50">
                     <Camera className="w-5 h-5 text-slate-500 mb-1" />
-                    <span className="text-xs text-slate-600">Select image (PNG/JPG)</span>
+                    <span className="text-xs text-slate-600">{t("customer.selectImage")}</span>
                     <input type="file" accept="image/*" onChange={handleDamageUpload} className="hidden" />
                   </label>
+                  {uploadError && (
+                    <div className="mt-2 text-xs text-rose-600 font-medium">{uploadError}</div>
+                  )}
                   {cvResult && (
                     <div className="mt-2 p-2.5 rounded-lg bg-amber-50 text-xs text-amber-900">
-                      <b>{cvResult.predicted_damage}</b> → {cvResult.suggested_service_category} (
+                      <b>{cvResult.predicted_damage}</b> →{" "}
+                      {formatCategory(cvResult.category_slug, cvResult.suggested_service_category)} (
                       {(cvResult.confidence * 100).toFixed(1)}%)
                       <div className="text-[10px] opacity-80 mt-1">{cvResult.disclaimer}</div>
                     </div>
@@ -328,116 +363,129 @@ export default function CustomerDashboard() {
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h2 className="font-bold text-slate-900 flex items-center gap-2">
-                  <Wrench className="w-4 h-4 text-indigo-600" /> Household Services
+                  <Wrench className="w-4 h-4 text-indigo-600" /> {t("customer.servicesTitle")}
                 </h2>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <select
                     value={selectedCategory}
                     onChange={(e) => setSelectedCategory(e.target.value)}
                     className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   >
-                    <option value="">All Categories</option>
+                    <option value="">{t("customer.allCategories")}</option>
                     {categories.map((c) => (
                       <option key={c.id} value={c.slug}>
-                        {c.name}
+                        {formatCategory(c.slug, c.name)}
                       </option>
                     ))}
                   </select>
                   <input
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search services..."
+                    placeholder={t("customer.searchServices")}
                     className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   />
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3">
-                {filteredServices.map((s) => (
-                  <div
-                    key={s.id}
-                    onClick={() => setSelectedServiceId(String(s.id))}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition ${
-                      selectedServiceId === String(s.id)
-                        ? "border-indigo-600 bg-indigo-50/60"
-                        : "border-slate-200 hover:border-indigo-300"
-                    }`}
-                  >
-                    <div className="flex justify-between items-start">
-                      <div className="font-bold text-sm text-slate-900">{s.name}</div>
-                      <span className="text-xs font-bold text-indigo-700">₹{s.base_price}</span>
+              {filteredServices.length === 0 ? (
+                <div className="text-xs text-slate-500 py-4 text-center">{t("customer.noServices")}</div>
+              ) : (
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {filteredServices.map((s) => (
+                    <div
+                      key={s.id}
+                      onClick={() => setSelectedServiceId(String(s.id))}
+                      className={`p-3.5 rounded-xl border cursor-pointer transition ${
+                        selectedServiceId === String(s.id)
+                          ? "border-indigo-600 bg-indigo-50/60"
+                          : "border-slate-200 hover:border-indigo-300"
+                      }`}
+                    >
+                      <div className="flex justify-between items-start gap-2">
+                        <div className="font-bold text-sm text-slate-900">{s.name}</div>
+                        <span className="text-xs font-bold text-indigo-700 shrink-0">₹{s.base_price}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-1">{s.description}</div>
+                      <div className="text-[10px] text-slate-400 mt-1.5">
+                        {formatCategory(s.category_slug, s.category_name)} ·{" "}
+                        {t("common.mins", { count: s.estimated_duration_minutes })}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-1">{s.description}</div>
-                    <div className="text-[10px] text-slate-400 mt-1.5">
-                      {s.category_name} · ~{s.estimated_duration_minutes} mins
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <h2 className="font-bold text-slate-900 mb-3">
-                ML-Recommended Verified Providers
+                {t("customer.recommendedProviders")}
               </h2>
-              <div className="grid sm:grid-cols-2 gap-3">
-                {providers.map((p) => (
-                  <div
-                    key={p.provider_id}
-                    className={`p-3.5 rounded-xl border ${
-                      selectedProviderId === String(p.provider_id)
-                        ? "border-indigo-600 bg-indigo-50/50"
-                        : "border-slate-200"
-                    }`}
-                  >
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <div className="font-bold text-sm text-slate-900">{p.provider_name}</div>
-                        <div className="text-[11px] text-slate-500">{p.business_name}</div>
+              {providers.length === 0 ? (
+                <div className="text-xs text-slate-500 py-3">{t("customer.noProviders")}</div>
+              ) : (
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {providers.map((p) => (
+                    <div
+                      key={p.provider_id}
+                      className={`p-3.5 rounded-xl border ${
+                        selectedProviderId === String(p.provider_id)
+                          ? "border-indigo-600 bg-indigo-50/50"
+                          : "border-slate-200"
+                      }`}
+                    >
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <div className="font-bold text-sm text-slate-900">{p.provider_name}</div>
+                          <div className="text-[11px] text-slate-500">{p.business_name}</div>
+                        </div>
+                        <span className="text-xs font-bold text-amber-600 flex items-center gap-0.5">
+                          <Star className="w-3.5 h-3.5 fill-amber-400" /> {p.average_rating}
+                        </span>
                       </div>
-                      <span className="text-xs font-bold text-amber-600 flex items-center gap-0.5">
-                        <Star className="w-3.5 h-3.5 fill-amber-400" /> {p.average_rating}
-                      </span>
+                      <div className="text-[11px] text-slate-600 mt-2">
+                        {t("common.perHour", { rate: p.base_hourly_rate })} ·{" "}
+                        {t("common.jobs", { count: p.completed_jobs })} ·{" "}
+                        {t("common.km", { count: p.estimated_distance_km })}
+                      </div>
+                      <div className="mt-2.5 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProviderId(String(p.provider_id))}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          {t("common.select")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleStartChat(p.provider_id)}
+                          className="px-2.5 py-1 rounded-lg border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                        >
+                          {t("common.message")}
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-600 mt-2">
-                      ₹{p.base_hourly_rate}/hr · {p.completed_jobs} jobs · ~{p.estimated_distance_km} km
-                    </div>
-                    <div className="mt-2.5 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedProviderId(String(p.provider_id))}
-                        className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
-                      >
-                        Select
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleStartChat(p.provider_id)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                      >
-                        Message
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 h-fit sticky top-20">
             <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
-              <Calendar className="w-4 h-4 text-indigo-600" /> Schedule &amp; Book Service
+              <Calendar className="w-4 h-4 text-indigo-600" /> {t("customer.scheduleTitle")}
             </h2>
             <form onSubmit={handleCreateBooking} className="space-y-3">
               <div>
-                <label className="text-xs font-semibold text-slate-700">Selected Service</label>
+                <label className="text-xs font-semibold text-slate-700">
+                  {t("customer.selectedService")}
+                </label>
                 <select
                   required
                   value={selectedServiceId}
                   onChange={(e) => setSelectedServiceId(e.target.value)}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 >
-                  <option value="">Choose service...</option>
+                  <option value="">{t("customer.chooseService")}</option>
                   {services.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} (₹{s.base_price})
@@ -447,7 +495,7 @@ export default function CustomerDashboard() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Date</label>
+                  <label className="text-xs font-semibold text-slate-700">{t("common.date")}</label>
                   <input
                     type="date"
                     required
@@ -457,7 +505,7 @@ export default function CustomerDashboard() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Hour</label>
+                  <label className="text-xs font-semibold text-slate-700">{t("common.hour")}</label>
                   <select
                     value={scheduledHour}
                     onChange={(e) => setScheduledHour(e.target.value)}
@@ -477,25 +525,28 @@ export default function CustomerDashboard() {
                 onClick={handleSmartSchedule}
                 className="w-full py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold cursor-pointer"
               >
-                Auto-Find Optimal Slot &amp; Provider (AI)
+                {t("customer.autoFindSlot")}
               </button>
 
               {scheduleSuggestion && (
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
-                  Suggested: <b>{scheduleSuggestion.suggested_provider_name || "No match"}</b> ·{" "}
-                  {scheduleSuggestion.estimated_travel_km ?? "-"} km · Conflicts avoided:{" "}
-                  {scheduleSuggestion.conflict_count}
+                  {t("customer.suggested")}:{" "}
+                  <b>{scheduleSuggestion.suggested_provider_name || t("customer.noMatch")}</b> ·{" "}
+                  {scheduleSuggestion.estimated_travel_km ?? "-"} km ·{" "}
+                  {t("customer.conflictsAvoided")}: {scheduleSuggestion.conflict_count}
                 </div>
               )}
 
               <div>
-                <label className="text-xs font-semibold text-slate-700">Provider (Optional)</label>
+                <label className="text-xs font-semibold text-slate-700">
+                  {t("customer.providerOptional")}
+                </label>
                 <select
                   value={selectedProviderId}
                   onChange={(e) => setSelectedProviderId(e.target.value)}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 >
-                  <option value="">Auto-assign / Any verified</option>
+                  <option value="">{t("customer.autoAssign")}</option>
                   {providers.map((p) => (
                     <option key={p.provider_id} value={p.provider_id}>
                       {p.provider_name} (★{p.average_rating})
@@ -505,18 +556,20 @@ export default function CustomerDashboard() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700">Service Address</label>
+                <label className="text-xs font-semibold text-slate-700">
+                  {t("customer.serviceAddress")}
+                </label>
                 <input
                   required
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="House/Flat, Street, Locality"
+                  placeholder={t("customer.serviceAddressPlaceholder")}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700">City</label>
+                <label className="text-xs font-semibold text-slate-700">{t("common.city")}</label>
                 <input
                   required
                   value={city}
@@ -529,11 +582,11 @@ export default function CustomerDashboard() {
                 type="submit"
                 className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 cursor-pointer"
               >
-                Confirm Booking
+                {t("customer.confirmBooking")}
               </button>
               {bookingMsg && (
                 <div className="text-xs font-semibold text-indigo-700 bg-indigo-50 p-2 rounded-lg">
-                  {bookingMsg}
+                  {renderMsg(bookingMsg)}
                 </div>
               )}
             </form>
@@ -543,82 +596,98 @@ export default function CustomerDashboard() {
 
       {tab === "bookings" && (
         <div className="space-y-4">
-          {bookings.map((b) => (
-            <div key={b.id} className="bg-white rounded-2xl border border-slate-200 p-5">
-              <div className="flex flex-wrap justify-between items-start gap-3">
-                <div>
-                  <div className="text-xs font-bold text-indigo-600">{b.booking_code}</div>
-                  <h3 className="font-bold text-slate-900">{b.service_name}</h3>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    Provider: {b.provider_name || "Pending assignment"} · Scheduled:{" "}
-                    {new Date(b.scheduled_at).toLocaleString()}
-                  </div>
-                  <div className="text-xs text-slate-500">Address: {b.service_address}</div>
-                </div>
-                <div className="text-right">
-                  <span className="inline-block px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 uppercase">
-                    {b.status}
-                  </span>
-                  <div className="text-sm font-extrabold text-slate-900 mt-1">
-                    ₹{b.final_price ?? b.quoted_price}
-                  </div>
-                  <div className="text-[11px] text-slate-500">Payment: {b.payment_status}</div>
-                </div>
-              </div>
-
-              <div className="mt-4 flex flex-wrap gap-2">
-                {b.payment_status !== "paid" && b.status !== "cancelled" && b.status !== "rejected" && (
-                  <button
-                    onClick={() => handlePay(b.id)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" /> Pay Now (UPI)
-                  </button>
-                )}
-                {["pending", "confirmed", "in_progress"].includes(b.status) && (
-                  <button
-                    onClick={() => handleCancel(b.id)}
-                    className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 text-xs font-semibold cursor-pointer"
-                  >
-                    Cancel Booking
-                  </button>
-                )}
-                {b.status === "completed" && (
-                  <button
-                    onClick={() => setReviewForm({ booking_id: b.id, rating: 5, comment: "" })}
-                    className="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-semibold cursor-pointer"
-                  >
-                    Submit Review
-                  </button>
-                )}
-              </div>
-
-              {reviewForm.booking_id === b.id && (
-                <form onSubmit={handleSubmitReview} className="mt-3 p-3 rounded-xl bg-slate-50 flex flex-wrap gap-2 items-center">
-                  <select
-                    value={reviewForm.rating}
-                    onChange={(e) => setReviewForm({ ...reviewForm, rating: Number(e.target.value) })}
-                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
-                  >
-                    {[5, 4, 3, 2, 1].map((r) => (
-                      <option key={r} value={r}>
-                        {r} Stars
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    placeholder="Write review comment..."
-                    value={reviewForm.comment}
-                    onChange={(e) => setReviewForm({ ...reviewForm, comment: e.target.value })}
-                    className="flex-1 rounded-lg border border-slate-300 px-3 py-1 text-xs"
-                  />
-                  <button type="submit" className="px-3 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold">
-                    Post
-                  </button>
-                </form>
-              )}
+          {bookingMsg && (
+            <div className="p-3 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-semibold">
+              {renderMsg(bookingMsg)}
             </div>
-          ))}
+          )}
+          {bookings.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500 text-center">
+              {t("customer.noBookings")}
+            </div>
+          ) : (
+            bookings.map((b) => (
+              <div key={b.id} className="bg-white rounded-2xl border border-slate-200 p-5">
+                <div className="flex flex-wrap justify-between items-start gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-indigo-600">{b.booking_code}</div>
+                    <h3 className="font-bold text-slate-900">{b.service_name}</h3>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {t("customer.providerLabel")}: {b.provider_name || t("customer.pendingAssignment")} ·{" "}
+                      {t("customer.scheduledLabel")}:{" "}
+                      {new Date(b.scheduled_at).toLocaleString(dateLocale)}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {t("common.address")}: {b.service_address}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="inline-block px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700">
+                      {formatStatus(b.status)}
+                    </span>
+                    <div className="text-sm font-extrabold text-slate-900 mt-1">
+                      ₹{b.final_price ?? b.quoted_price}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {t("customer.paymentLabel")}: {formatStatus(b.payment_status)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {b.payment_status !== "paid" && b.status !== "cancelled" && b.status !== "rejected" && (
+                    <button
+                      onClick={() => handlePay(b.id)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" /> {t("customer.payNow")}
+                    </button>
+                  )}
+                  {["pending", "confirmed", "in_progress"].includes(b.status) && (
+                    <button
+                      onClick={() => handleCancel(b.id)}
+                      className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 text-xs font-semibold cursor-pointer"
+                    >
+                      {t("customer.cancelBooking")}
+                    </button>
+                  )}
+                  {b.status === "completed" && (
+                    <button
+                      onClick={() => setReviewForm({ booking_id: b.id, rating: 5, comment: "" })}
+                      className="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-semibold cursor-pointer"
+                    >
+                      {t("customer.submitReview")}
+                    </button>
+                  )}
+                </div>
+
+                {reviewForm.booking_id === b.id && (
+                  <form onSubmit={handleSubmitReview} className="mt-3 p-3 rounded-xl bg-slate-50 flex flex-wrap gap-2 items-center">
+                    <select
+                      value={reviewForm.rating}
+                      onChange={(e) => setReviewForm({ ...reviewForm, rating: Number(e.target.value) })}
+                      className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                    >
+                      {[5, 4, 3, 2, 1].map((r) => (
+                        <option key={r} value={r}>
+                          {t("common.stars", { count: r })}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      placeholder={t("customer.reviewPlaceholder")}
+                      value={reviewForm.comment}
+                      onChange={(e) => setReviewForm({ ...reviewForm, comment: e.target.value })}
+                      className="flex-1 rounded-lg border border-slate-300 px-3 py-1 text-xs"
+                    />
+                    <button type="submit" className="px-3 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
+                      {t("common.post")}
+                    </button>
+                  </form>
+                )}
+              </div>
+            ))
+          )}
         </div>
       )}
 
@@ -627,54 +696,63 @@ export default function CustomerDashboard() {
           <div className="lg:col-span-2 space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
-                <Cpu className="w-4 h-4 text-indigo-600" /> ML Predictive Maintenance Alerts
+                <Cpu className="w-4 h-4 text-indigo-600" /> {t("customer.maintenanceAlerts")}
               </h2>
-              <div className="space-y-3">
-                {predictions.map((p) => (
-                  <div key={p.appliance_id} className="p-4 rounded-xl border border-slate-200 flex justify-between items-start gap-3">
-                    <div>
-                      <div className="font-bold text-sm text-slate-900">{p.appliance_name}</div>
-                      <div className="text-xs text-slate-500 mt-0.5">{p.recommendation}</div>
-                      <div className="text-[11px] text-slate-400 mt-1">
-                        Suggested date: {p.suggested_maintenance_date} · Model: {p.model_used}
+              {predictions.length === 0 ? (
+                <div className="text-xs text-slate-500">{t("customer.noAppliances")}</div>
+              ) : (
+                <div className="space-y-3">
+                  {predictions.map((p) => (
+                    <div key={p.appliance_id} className="p-4 rounded-xl border border-slate-200 flex flex-wrap justify-between items-start gap-3">
+                      <div>
+                        <div className="font-bold text-sm text-slate-900">{p.appliance_name}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">{p.recommendation}</div>
+                        <div className="text-[11px] text-slate-400 mt-1">
+                          {t("customer.suggestedDate")}: {p.suggested_maintenance_date} ·{" "}
+                          {t("common.model")}: {p.model_used}
+                        </div>
                       </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 ${
+                          p.risk_level === "high"
+                            ? "bg-rose-100 text-rose-700"
+                            : p.risk_level === "medium"
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-emerald-100 text-emerald-700"
+                        }`}
+                      >
+                        {p.risk_level === "high" ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                        {formatStatus(p.risk_level)} ({(p.failure_risk_score * 100).toFixed(0)}%)
+                      </span>
                     </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase flex items-center gap-1 ${
-                        p.risk_level === "high"
-                          ? "bg-rose-100 text-rose-700"
-                          : p.risk_level === "medium"
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-emerald-100 text-emerald-700"
-                      }`}
-                    >
-                      {p.risk_level === "high" ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-                      {p.risk_level} ({(p.failure_risk_score * 100).toFixed(0)}%)
-                    </span>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <h3 className="font-bold text-slate-900 mb-3">Digital Household Maintenance Records</h3>
-              {records.map((r) => (
-                <div key={r.id} className="py-2.5 border-b border-slate-100 last:border-0 text-xs">
-                  <div className="font-semibold text-slate-800">
-                    {r.service_type} — {r.performed_date} (₹{r.cost})
+              <h3 className="font-bold text-slate-900 mb-3">{t("customer.maintenanceRecords")}</h3>
+              {records.length === 0 ? (
+                <div className="text-xs text-slate-500">{t("customer.noRecords")}</div>
+              ) : (
+                records.map((r) => (
+                  <div key={r.id} className="py-2.5 border-b border-slate-100 last:border-0 text-xs">
+                    <div className="font-semibold text-slate-800">
+                      {r.service_type} — {r.performed_date} (₹{r.cost})
+                    </div>
+                    <div className="text-slate-500">{r.technician_notes}</div>
                   </div>
-                  <div className="text-slate-500">{r.technician_notes}</div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 h-fit">
-            <h3 className="font-bold text-slate-900 mb-3">Register Household Appliance</h3>
+            <h3 className="font-bold text-slate-900 mb-3">{t("customer.registerAppliance")}</h3>
             <form onSubmit={handleAddAppliance} className="space-y-3">
               <input
                 required
-                placeholder="Appliance name (e.g., Master Bedroom AC)"
+                placeholder={t("customer.applianceNamePlaceholder")}
                 value={newAppliance.name}
                 onChange={(e) => setNewAppliance({ ...newAppliance, name: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
@@ -684,44 +762,59 @@ export default function CustomerDashboard() {
                 onChange={(e) => setNewAppliance({ ...newAppliance, appliance_type: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               >
-                <option value="air_conditioner">Air Conditioner</option>
-                <option value="washing_machine">Washing Machine</option>
-                <option value="refrigerator">Refrigerator</option>
-                <option value="water_heater">Water Heater / Geyser</option>
-                <option value="water_purifier">RO Water Purifier</option>
+                {["air_conditioner", "washing_machine", "refrigerator", "water_heater", "water_purifier"].map((k) => (
+                  <option key={k} value={k}>
+                    {t(`applianceTypes.${k}`)}
+                  </option>
+                ))}
               </select>
               <input
-                placeholder="Brand (e.g., LG, Daikin)"
+                placeholder={t("customer.brandPlaceholder")}
                 value={newAppliance.brand}
                 onChange={(e) => setNewAppliance({ ...newAppliance, brand: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
-              <input
-                type="date"
-                value={newAppliance.installation_date}
-                onChange={(e) => setNewAppliance({ ...newAppliance, installation_date: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-              <input
-                type="number"
-                step="0.5"
-                min="0.5"
-                max="24"
-                value={newAppliance.usage_hours_per_day}
-                onChange={(e) =>
-                  setNewAppliance({ ...newAppliance, usage_hours_per_day: Number(e.target.value) })
-                }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
+              <div>
+                <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                  {t("customer.installationDate")}
+                </label>
+                <input
+                  type="date"
+                  value={newAppliance.installation_date}
+                  onChange={(e) => setNewAppliance({ ...newAppliance, installation_date: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                  {t("customer.usageHoursLabel")}
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="24"
+                  value={newAppliance.usage_hours_per_day}
+                  onChange={(e) =>
+                    setNewAppliance({ ...newAppliance, usage_hours_per_day: Number(e.target.value) })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
               <button
                 type="submit"
                 className="w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
               >
-                Add Appliance
+                {t("customer.addAppliance")}
               </button>
+              {applianceMsg && (
+                <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 p-2 rounded-lg">
+                  {renderMsg(applianceMsg)}
+                </div>
+              )}
             </form>
             <div className="mt-4 text-xs text-slate-500">
-              Registered appliances: {appliances.length}
+              {t("customer.registeredAppliances", { count: appliances.length })}
             </div>
           </div>
         </div>
@@ -731,42 +824,52 @@ export default function CustomerDashboard() {
         <div className="bg-white rounded-2xl border border-slate-200 grid md:grid-cols-3 overflow-hidden min-h-[420px]">
           <div className="border-r border-slate-200 p-4 space-y-2">
             <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2 mb-3">
-              <MessageCircle className="w-4 h-4 text-indigo-600" /> Conversations
+              <MessageCircle className="w-4 h-4 text-indigo-600" /> {t("customer.conversations")}
             </h3>
-            {conversations.map((c) => (
-              <div
-                key={c.id}
-                onClick={async () => {
-                  setActiveConvId(c.id);
-                  const res = await api.get(`/conversations/${c.id}/messages`);
-                  setChatMessages(res.data);
-                }}
-                className={`p-3 rounded-xl cursor-pointer text-xs ${
-                  activeConvId === c.id ? "bg-indigo-50 text-indigo-900 font-bold" : "hover:bg-slate-50"
-                }`}
-              >
-                {c.other_party_name}
-              </div>
-            ))}
+            {conversations.length === 0 ? (
+              <div className="text-xs text-slate-500">{t("customer.noConversations")}</div>
+            ) : (
+              conversations.map((c) => (
+                <div
+                  key={c.id}
+                  onClick={async () => {
+                    setActiveConvId(c.id);
+                    const res = await api.get(`/conversations/${c.id}/messages`);
+                    setChatMessages(res.data);
+                  }}
+                  className={`p-3 rounded-xl cursor-pointer text-xs ${
+                    activeConvId === c.id ? "bg-indigo-50 text-indigo-900 font-bold" : "hover:bg-slate-50"
+                  }`}
+                >
+                  {c.other_party_name}
+                </div>
+              ))
+            )}
           </div>
           <div className="md:col-span-2 flex flex-col">
             <div className="flex-1 p-4 space-y-2 overflow-y-auto max-h-96">
-              {chatMessages.map((m) => (
-                <div key={m.id} className="p-2.5 rounded-xl bg-slate-100 text-xs">
-                  <span className="font-bold">{m.sender_name}: </span>
-                  {m.content}
+              {!activeConvId ? (
+                <div className="text-xs text-slate-500 text-center py-10">
+                  {t("customer.selectConversation")}
                 </div>
-              ))}
+              ) : (
+                chatMessages.map((m) => (
+                  <div key={m.id} className="p-2.5 rounded-xl bg-slate-100 text-xs">
+                    <span className="font-bold">{m.sender_name}: </span>
+                    {m.content}
+                  </div>
+                ))
+              )}
             </div>
             <form onSubmit={handleSendChat} className="p-3 border-t border-slate-200 flex gap-2">
               <input
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Type message to provider..."
+                placeholder={t("customer.typeMessage")}
                 className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
-              <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">
-                Send
+              <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
+                {t("common.send")}
               </button>
             </form>
           </div>
@@ -776,44 +879,73 @@ export default function CustomerDashboard() {
       {tab === "profile" && profile && (
         <form onSubmit={handleSaveProfile} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-xl space-y-4">
           <h2 className="font-bold text-slate-900 flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-indigo-600" /> Customer Profile &amp; Address
+            <MapPin className="w-4 h-4 text-indigo-600" /> {t("customer.profileHeading")}
           </h2>
-          <input
-            value={profile.full_name || ""}
-            onChange={(e) => setProfile({ ...profile, full_name: e.target.value })}
-            placeholder="Full name"
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            value={profile.phone || ""}
-            onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-            placeholder="Phone"
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <textarea
-            rows={2}
-            value={profile.default_address || ""}
-            onChange={(e) => setProfile({ ...profile, default_address: e.target.value })}
-            placeholder="Default street address"
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 block mb-1">{t("auth.fullName")}</label>
             <input
-              value={profile.city || ""}
-              onChange={(e) => setProfile({ ...profile, city: e.target.value })}
-              placeholder="City"
-              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              value={profile.postal_code || ""}
-              onChange={(e) => setProfile({ ...profile, postal_code: e.target.value })}
-              placeholder="Postal Code"
-              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              value={profile.full_name || ""}
+              onChange={(e) => setProfile({ ...profile, full_name: e.target.value })}
+              placeholder={t("auth.fullName")}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
-          <button type="submit" className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold">
-            Save Profile
+          <div>
+            <label className="text-xs font-semibold text-slate-700 block mb-1">{t("common.phone")}</label>
+            <input
+              value={profile.phone || ""}
+              onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
+              placeholder={t("common.phone")}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-700 block mb-1">{t("common.address")}</label>
+            <textarea
+              rows={2}
+              value={profile.default_address || ""}
+              onChange={(e) => setProfile({ ...profile, default_address: e.target.value })}
+              placeholder={t("customer.defaultAddressPlaceholder")}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">{t("common.city")}</label>
+              <input
+                value={profile.city || ""}
+                onChange={(e) => setProfile({ ...profile, city: e.target.value })}
+                placeholder={t("common.city")}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">{t("common.postalCode")}</label>
+              <input
+                value={profile.postal_code || ""}
+                onChange={(e) => setProfile({ ...profile, postal_code: e.target.value })}
+                placeholder={t("common.postalCode")}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold text-slate-700">{t("customer.languagePreference")}</div>
+              <div className="text-[11px] text-slate-500">{t("customer.languagePreferenceHint")}</div>
+            </div>
+            <LanguageSwitcher />
+          </div>
+
+          <button type="submit" className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
+            {t("customer.saveProfile")}
           </button>
+          {profileMsg && (
+            <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 p-2 rounded-lg">
+              {renderMsg(profileMsg)}
+            </div>
+          )}
         </form>
       )}
     </DashboardLayout>
