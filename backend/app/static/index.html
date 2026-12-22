@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GRUHASEVA (ಗೃಹಸೇವೆ) — Smart Home Services & Predictive Maintenance</title>
+    <link rel="icon" type="image/png" href="/static/logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a class="brand" onclick="navigateTo('/')">
+          <div class="brand-mark">
+            <img src="/static/logo.png" class="brand-logo" alt="GRUHASEVA Logo" onerror="this.src='/static/logo.svg'" />
+          </div>
+          <div>
+            <div class="brand-title">GRUHASEVA <span class="kannada">ಗೃಹಸೇವೆ</span></div>
+            <div class="brand-sub" id="header-subtitle">Smart Home Services. Intelligent Solutions.</div>
+          </div>
+        </a>
+        <div id="header-actions" class="flex-gap" style="position: relative"></div>
+      </div>
+    </header>
+
+    <main id="app-root"></main>
+
+    <!-- Reusable Modal -->
+    <div id="modal-backdrop" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal()">
+      <div class="modal-box" id="modal-content"></div>
+    </div>
+
+    <!-- Floating AI Chatbot Widget -->
+    <button id="chatbot-fab" class="chatbot-fab" onclick="toggleChatbot(true)">✨ AI Assistant</button>
+    <div id="chatbot-panel" class="chatbot-panel hidden">
+      <div class="chatbot-head">
+        <span>GRUHASEVA AI Assistant</span>
+        <button onclick="toggleChatbot(false)" style="background:none;border:none;color:#fff;font-size:16px;cursor:pointer">✕</button>
+      </div>
+      <div id="chatbot-messages" class="chatbot-body">
+        <div class="chat-msg bot">Namaste! Ask me about GRUHASEVA services, verified catalog prices, provider availability, booking status, or preventive maintenance.</div>
+      </div>
+      <form onsubmit="sendWidgetChat(event)" style="display:flex;gap:8px;padding:10px;border-top:1px solid #e2e8f0;background:#fff">
+        <input id="chatbot-input" class="input" placeholder="Ask a question..." />
+        <button type="submit" class="btn btn-primary btn-sm">Send</button>
+      </form>
+    </div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,40 @@
+# Environments & Secrets
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Database & Uploads
+*.db
+*.sqlite
+*.sqlite3
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# AI Artifacts (large binaries can be regenerated via train scripts)
+ai_services/**/artifacts/*.pkl
+ai_services/**/artifacts/*.joblib
+ai_services/**/artifacts/*.pt
+ai_services/**/artifacts/*.h5
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
