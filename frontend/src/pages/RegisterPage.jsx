@@ -54,9 +54,11 @@ export default function RegisterPage() {
         </div>
         <div className="text-center mb-5">
           <Link to="/" className="text-xl font-extrabold text-slate-900">
-            {t("brand.name")} <span className="text-indigo-600">{t("brand.kannada")}</span>
+            {t("brand.name")} <span className="text-emerald-600">{t("brand.kannada")}</span>
           </Link>
-          <p className="text-xs text-slate-500 mt-1">{t("auth.registerTitle")}</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {t("auth.registerTitle")}
+          </p>
         </div>
 
         {error && (
@@ -78,7 +80,7 @@ export default function RegisterPage() {
                   onClick={() => setForm({ ...form, role })}
                   className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${
                     form.role === role
-                      ? "bg-indigo-600 text-white border-indigo-600"
+                      ? "bg-emerald-600 text-white border-emerald-600"
                       : "bg-white text-slate-700 border-slate-300"
                   }`}
                 >
@@ -145,7 +147,9 @@ export default function RegisterPage() {
               </label>
               <input
                 value={form.business_name}
-                onChange={(e) => setForm({ ...form, business_name: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, business_name: e.target.value })
+                }
                 placeholder={t("auth.businessPlaceholder")}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
@@ -169,7 +173,7 @@ export default function RegisterPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 cursor-pointer disabled:opacity-50"
+            className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
           >
             {loading ? t("auth.creatingAccount") : t("auth.registerBtn")}
           </button>
@@ -177,7 +181,7 @@ export default function RegisterPage() {
 
         <p className="text-center text-xs text-slate-500 mt-5">
           {t("auth.alreadyRegistered")}{" "}
-          <Link to="/login" className="text-indigo-600 font-semibold">
+          <Link to="/login" className="text-emerald-600 font-semibold">
             {t("auth.signInLink")}
           </Link>
         </p>

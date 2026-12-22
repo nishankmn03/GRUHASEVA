@@ -11,8 +11,14 @@ export default function ProviderDashboard() {
   const [bookings, setBookings] = useState([]);
   const [availability, setAvailability] = useState([]);
   const [services, setServices] = useState([]);
-  const [svcAttach, setSvcAttach] = useState({ service_id: "", custom_price: 450 });
-  const [verDoc, setVerDoc] = useState({ document_type: "Aadhaar", document_number_masked: "XXXX-XXXX-1234" });
+  const [svcAttach, setSvcAttach] = useState({
+    service_id: "",
+    custom_price: 450,
+  });
+  const [verDoc, setVerDoc] = useState({
+    document_type: "Aadhaar",
+    document_number_masked: "XXXX-XXXX-1234",
+  });
   const [statusMsg, setStatusMsg] = useState(null);
 
   const navItems = [{ to: "/provider", label: t("nav.providerDashboard") }];
@@ -96,7 +102,8 @@ export default function ProviderDashboard() {
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <div className="text-xs text-slate-500">{t("provider.totalEarnings")}</div>
             <div className="text-2xl font-extrabold text-slate-900 flex items-center gap-1 mt-1">
-              <IndianRupee className="w-5 h-5 text-emerald-600" /> {metrics.total_earnings_inr}
+              <IndianRupee className="w-5 h-5 text-emerald-600" />{" "}
+              {metrics.total_earnings_inr}
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
@@ -108,12 +115,14 @@ export default function ProviderDashboard() {
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <div className="text-xs text-slate-500">{t("provider.averageRating")}</div>
             <div className="text-2xl font-extrabold text-amber-600 flex items-center gap-1 mt-1">
-              <Star className="w-5 h-5 fill-amber-400" /> {prof.average_rating} ({prof.total_reviews})
+              <Star className="w-5 h-5 fill-amber-400" /> {prof.average_rating}{" "}
+              ({prof.total_reviews})
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between">
             <div className="text-xs text-slate-500">
-              {t("provider.verification")}: <b>{formatStatus(prof.verification_status)}</b>
+              {t("provider.verification")}:{" "}
+              <b>{formatStatus(prof.verification_status)}</b>
             </div>
             <button
               onClick={toggleOverallAvailability}
@@ -123,14 +132,16 @@ export default function ProviderDashboard() {
                   : "bg-slate-200 text-slate-700"
               }`}
             >
-              {prof.is_available ? t("provider.onlineAvailable") : t("provider.currentlyUnavailable")}
+              {prof.is_available
+                ? t("provider.onlineAvailable")
+                : t("provider.currentlyUnavailable")}
             </button>
           </div>
         </div>
       )}
 
       {statusMsg && (
-        <div className="mb-4 p-3 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-semibold">
+        <div className="mb-4 p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold">
           {statusMsg.raw || t(statusMsg.key)}
         </div>
       )}
@@ -138,22 +149,29 @@ export default function ProviderDashboard() {
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5">
           <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
-            <Briefcase className="w-4 h-4 text-indigo-600" /> {t("provider.bookingRequests")}
+            <Briefcase className="w-4 h-4 text-emerald-600" />{" "}
+            {t("provider.bookingRequests")}
           </h2>
           {bookings.length === 0 ? (
             <div className="text-xs text-slate-500 py-4">{t("provider.noBookings")}</div>
           ) : (
             <div className="space-y-3">
               {bookings.map((b) => (
-                <div key={b.id} className="p-4 rounded-xl border border-slate-200">
+                <div
+                  key={b.id}
+                  className="p-4 rounded-xl border border-slate-200"
+                >
                   <div className="flex flex-wrap justify-between items-start gap-2">
                     <div>
-                      <div className="text-xs font-bold text-indigo-600">{b.booking_code}</div>
+                      <div className="text-xs font-bold text-emerald-600">
+                        {b.booking_code}
+                      </div>
                       <div className="font-bold text-sm text-slate-900">
                         {b.service_name} — {b.customer_name}
                       </div>
                       <div className="text-xs text-slate-500">
-                        {new Date(b.scheduled_at).toLocaleString(dateLocale)} · {b.service_address}
+                        {new Date(b.scheduled_at).toLocaleString(dateLocale)} ·{" "}
+                        {b.service_address}
                       </div>
                       {b.issue_description && (
                         <div className="text-xs text-slate-600 mt-1">
@@ -165,7 +183,9 @@ export default function ProviderDashboard() {
                       <span className="px-2 py-0.5 rounded-full bg-slate-100 text-xs font-bold">
                         {formatStatus(b.status)}
                       </span>
-                      <div className="font-bold text-sm mt-1">₹{b.quoted_price}</div>
+                      <div className="font-bold text-sm mt-1">
+                        ₹{b.quoted_price}
+                      </div>
                     </div>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -188,7 +208,7 @@ export default function ProviderDashboard() {
                     {b.status === "confirmed" && (
                       <button
                         onClick={() => updateBookingStatus(b.id, "in_progress")}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
                       >
                         {t("provider.startJob")}
                       </button>
@@ -211,26 +231,39 @@ export default function ProviderDashboard() {
         <div className="space-y-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <h3 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
-              <Clock className="w-4 h-4 text-indigo-600" /> {t("provider.weeklyHours")}
+              <Clock className="w-4 h-4 text-emerald-600" />{" "}
+              {t("provider.weeklyHours")}
             </h3>
             <div className="space-y-1.5 text-xs">
               {availability.map((a) => (
-                <div key={a.id} className="flex justify-between py-1 border-b border-slate-100">
+                <div
+                  key={a.id}
+                  className="flex justify-between py-1 border-b border-slate-100"
+                >
                   <span className="font-semibold">{t(`days.${a.day_of_week}`)}</span>
                   <span>
-                    {a.is_available ? `${a.start_time.slice(0, 5)} – ${a.end_time.slice(0, 5)}` : t("common.off")}
+                    {a.is_available
+                      ? `${a.start_time.slice(0, 5)} – ${a.end_time.slice(0, 5)}`
+                      : t("common.off")}
                   </span>
                 </div>
               ))}
             </div>
           </div>
 
-          <form onSubmit={handleAttachService} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-            <h3 className="font-bold text-slate-900 text-sm">{t("provider.addPriceService")}</h3>
+          <form
+            onSubmit={handleAttachService}
+            className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3"
+          >
+            <h3 className="font-bold text-slate-900 text-sm">
+              {t("provider.addPriceService")}
+            </h3>
             <select
               required
               value={svcAttach.service_id}
-              onChange={(e) => setSvcAttach({ ...svcAttach, service_id: e.target.value })}
+              onChange={(e) =>
+                setSvcAttach({ ...svcAttach, service_id: e.target.value })
+              }
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
             >
               <option value="">{t("provider.chooseService")}</option>
@@ -248,39 +281,55 @@ export default function ProviderDashboard() {
                 type="number"
                 min="50"
                 value={svcAttach.custom_price}
-                onChange={(e) => setSvcAttach({ ...svcAttach, custom_price: e.target.value })}
+                onChange={(e) =>
+                  setSvcAttach({ ...svcAttach, custom_price: e.target.value })
+                }
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
             </div>
-            <button type="submit" className="w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
+            <button
+              type="submit"
+              className="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+            >
               {t("provider.saveServiceCharge")}
             </button>
           </form>
 
-          <form onSubmit={handleSubmitVerification} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+          <form
+            onSubmit={handleSubmitVerification}
+            className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3"
+          >
             <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" /> {t("provider.kycTitle")}
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />{" "}
+              {t("provider.kycTitle")}
             </h3>
             <input
               value={verDoc.document_type}
-              onChange={(e) => setVerDoc({ ...verDoc, document_type: e.target.value })}
+              onChange={(e) =>
+                setVerDoc({ ...verDoc, document_type: e.target.value })
+              }
               placeholder={t("provider.docTypePlaceholder")}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
             />
             <input
               value={verDoc.document_number_masked}
-              onChange={(e) => setVerDoc({ ...verDoc, document_number_masked: e.target.value })}
+              onChange={(e) =>
+                setVerDoc({ ...verDoc, document_number_masked: e.target.value })
+              }
               placeholder={t("provider.docIdPlaceholder")}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
             />
-            <button type="submit" className="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer">
+            <button
+              type="submit"
+              className="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+            >
               {t("provider.submitVerification")}
             </button>
           </form>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-center justify-between">
             <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-              <Globe className="w-4 h-4 text-indigo-600" /> {t("provider.preferencesTitle")}
+              <Globe className="w-4 h-4 text-emerald-600" /> {t("provider.preferencesTitle")}
             </h3>
             <LanguageSwitcher />
           </div>

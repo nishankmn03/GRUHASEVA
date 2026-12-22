@@ -65,7 +65,11 @@ export default function CustomerDashboard() {
     usage_hours_per_day: 5,
   });
 
-  const [reviewForm, setReviewForm] = useState({ booking_id: null, rating: 5, comment: "" });
+  const [reviewForm, setReviewForm] = useState({
+    booking_id: null,
+    rating: 5,
+    comment: "",
+  });
 
   const navItems = [{ to: "/customer", label: t("nav.customerWorkspace") }];
 
@@ -109,17 +113,25 @@ export default function CustomerDashboard() {
         if (evt?.type === "booking_status_updated") {
           loadAll();
         }
-        if (evt?.type === "chat_message" && evt.payload?.conversation_id === activeConvId) {
+        if (
+          evt?.type === "chat_message" &&
+          evt.payload?.conversation_id === activeConvId
+        ) {
           setChatMessages((prev) => [...prev, evt.payload]);
         }
       },
-      [loadAll, activeConvId]
-    )
+      [loadAll, activeConvId],
+    ),
   );
 
   const loadRecommendations = async (catSlug) => {
     const res = await api.get("/ai/recommend-providers", {
-      params: { category_slug: catSlug || undefined, city, mode: "ml", limit: 6 },
+      params: {
+        category_slug: catSlug || undefined,
+        city,
+        mode: "ml",
+        limit: 6,
+      },
     });
     setProviders(res.data.recommendations || []);
   };
@@ -191,7 +203,10 @@ export default function CustomerDashboard() {
         city,
         scheduled_at: iso,
         issue_description: issueText || null,
-        predicted_category: nlpResult?.predicted_category || cvResult?.suggested_service_category || null,
+        predicted_category:
+          nlpResult?.predicted_category ||
+          cvResult?.suggested_service_category ||
+          null,
         damage_image_path: uploadedDamagePath,
       });
       setBookingMsg({ key: "customer.bookingCreated", vars: { code: res.data.booking_code } });
@@ -204,7 +219,10 @@ export default function CustomerDashboard() {
   };
 
   const handlePay = async (bookingId) => {
-    await api.post(`/bookings/${bookingId}/pay`, { booking_id: bookingId, payment_method: "upi" });
+    await api.post(`/bookings/${bookingId}/pay`, {
+      booking_id: bookingId,
+      payment_method: "upi",
+    });
     setBookingMsg({ key: "customer.paymentSuccess" });
     loadAll();
   };
@@ -225,7 +243,9 @@ export default function CustomerDashboard() {
   };
 
   const handleStartChat = async (providerId) => {
-    const res = await api.post("/conversations", { provider_user_id: providerId });
+    const res = await api.post("/conversations", {
+      provider_user_id: providerId,
+    });
     setActiveConvId(res.data.id);
     const msgs = await api.get(`/conversations/${res.data.id}/messages`);
     setChatMessages(msgs.data);
@@ -236,7 +256,9 @@ export default function CustomerDashboard() {
   const handleSendChat = async (e) => {
     e.preventDefault();
     if (!chatInput.trim() || !activeConvId) return;
-    const res = await api.post(`/conversations/${activeConvId}/messages`, { content: chatInput });
+    const res = await api.post(`/conversations/${activeConvId}/messages`, {
+      content: chatInput,
+    });
     setChatMessages((prev) => [...prev, res.data]);
     setChatInput("");
   };
@@ -293,7 +315,7 @@ export default function CustomerDashboard() {
             onClick={() => setTab(key)}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
               tab === key
-                ? "bg-indigo-600 text-white shadow-sm"
+                ? "bg-emerald-600 text-white shadow-sm"
                 : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
             }`}
           >
@@ -307,7 +329,8 @@ export default function CustomerDashboard() {
           <div className="lg:col-span-2 space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
-                <Sparkles className="w-4 h-4 text-indigo-600" /> {t("customer.aiAnalyzerTitle")}
+                <Sparkles className="w-4 h-4 text-emerald-600" />{" "}
+                {t("customer.aiAnalyzerTitle")}
               </h2>
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
@@ -324,14 +347,14 @@ export default function CustomerDashboard() {
                   <button
                     type="button"
                     onClick={handleClassifyIssue}
-                    className="mt-2 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                    className="mt-2 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
                   >
                     {t("customer.detectCategory")}
                   </button>
                   {nlpResult && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-indigo-50 text-xs text-indigo-900">
-                      <b>{formatCategory(nlpResult.category_slug, nlpResult.predicted_category)}</b>{" "}
-                      ({(nlpResult.confidence * 100).toFixed(1)}%)
+                    <div className="mt-2 p-2.5 rounded-lg bg-emerald-50 text-xs text-emerald-900">
+                      <b>{formatCategory(nlpResult.category_slug, nlpResult.predicted_category)}</b> (
+                      {(nlpResult.confidence * 100).toFixed(1)}%)
                     </div>
                   )}
                 </div>
@@ -342,8 +365,15 @@ export default function CustomerDashboard() {
                   </label>
                   <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-4 cursor-pointer hover:bg-slate-50">
                     <Camera className="w-5 h-5 text-slate-500 mb-1" />
-                    <span className="text-xs text-slate-600">{t("customer.selectImage")}</span>
-                    <input type="file" accept="image/*" onChange={handleDamageUpload} className="hidden" />
+                    <span className="text-xs text-slate-600">
+                      {t("customer.selectImage")}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleDamageUpload}
+                      className="hidden"
+                    />
                   </label>
                   {uploadError && (
                     <div className="mt-2 text-xs text-rose-600 font-medium">{uploadError}</div>
@@ -353,7 +383,9 @@ export default function CustomerDashboard() {
                       <b>{cvResult.predicted_damage}</b> →{" "}
                       {formatCategory(cvResult.category_slug, cvResult.suggested_service_category)} (
                       {(cvResult.confidence * 100).toFixed(1)}%)
-                      <div className="text-[10px] opacity-80 mt-1">{cvResult.disclaimer}</div>
+                      <div className="text-[10px] opacity-80 mt-1">
+                        {cvResult.disclaimer}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -363,7 +395,8 @@ export default function CustomerDashboard() {
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h2 className="font-bold text-slate-900 flex items-center gap-2">
-                  <Wrench className="w-4 h-4 text-indigo-600" /> {t("customer.servicesTitle")}
+                  <Wrench className="w-4 h-4 text-emerald-600" />{" "}
+                  {t("customer.servicesTitle")}
                 </h2>
                 <div className="flex flex-wrap gap-2">
                   <select
@@ -397,15 +430,21 @@ export default function CustomerDashboard() {
                       onClick={() => setSelectedServiceId(String(s.id))}
                       className={`p-3.5 rounded-xl border cursor-pointer transition ${
                         selectedServiceId === String(s.id)
-                          ? "border-indigo-600 bg-indigo-50/60"
-                          : "border-slate-200 hover:border-indigo-300"
+                          ? "border-emerald-600 bg-emerald-50/60"
+                          : "border-slate-200 hover:border-emerald-300"
                       }`}
                     >
                       <div className="flex justify-between items-start gap-2">
-                        <div className="font-bold text-sm text-slate-900">{s.name}</div>
-                        <span className="text-xs font-bold text-indigo-700 shrink-0">₹{s.base_price}</span>
+                        <div className="font-bold text-sm text-slate-900">
+                          {s.name}
+                        </div>
+                        <span className="text-xs font-bold text-emerald-700 shrink-0">
+                          ₹{s.base_price}
+                        </span>
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-1">{s.description}</div>
+                      <div className="text-[11px] text-slate-500 mt-1">
+                        {s.description}
+                      </div>
                       <div className="text-[10px] text-slate-400 mt-1.5">
                         {formatCategory(s.category_slug, s.category_name)} ·{" "}
                         {t("common.mins", { count: s.estimated_duration_minutes })}
@@ -429,17 +468,22 @@ export default function CustomerDashboard() {
                       key={p.provider_id}
                       className={`p-3.5 rounded-xl border ${
                         selectedProviderId === String(p.provider_id)
-                          ? "border-indigo-600 bg-indigo-50/50"
+                          ? "border-emerald-600 bg-emerald-50/50"
                           : "border-slate-200"
                       }`}
                     >
                       <div className="flex justify-between items-start">
                         <div>
-                          <div className="font-bold text-sm text-slate-900">{p.provider_name}</div>
-                          <div className="text-[11px] text-slate-500">{p.business_name}</div>
+                          <div className="font-bold text-sm text-slate-900">
+                            {p.provider_name}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {p.business_name}
+                          </div>
                         </div>
                         <span className="text-xs font-bold text-amber-600 flex items-center gap-0.5">
-                          <Star className="w-3.5 h-3.5 fill-amber-400" /> {p.average_rating}
+                          <Star className="w-3.5 h-3.5 fill-amber-400" />{" "}
+                          {p.average_rating}
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-600 mt-2">
@@ -450,8 +494,10 @@ export default function CustomerDashboard() {
                       <div className="mt-2.5 flex gap-2">
                         <button
                           type="button"
-                          onClick={() => setSelectedProviderId(String(p.provider_id))}
-                          className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
+                          onClick={() =>
+                            setSelectedProviderId(String(p.provider_id))
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
                         >
                           {t("common.select")}
                         </button>
@@ -470,9 +516,10 @@ export default function CustomerDashboard() {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 h-fit sticky top-20">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 h-fit sticky top-24">
             <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
-              <Calendar className="w-4 h-4 text-indigo-600" /> {t("customer.scheduleTitle")}
+              <Calendar className="w-4 h-4 text-emerald-600" />{" "}
+              {t("customer.scheduleTitle")}
             </h2>
             <form onSubmit={handleCreateBooking} className="space-y-3">
               <div>
@@ -495,7 +542,9 @@ export default function CustomerDashboard() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">{t("common.date")}</label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    {t("common.date")}
+                  </label>
                   <input
                     type="date"
                     required
@@ -505,7 +554,9 @@ export default function CustomerDashboard() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">{t("common.hour")}</label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    {t("common.hour")}
+                  </label>
                   <select
                     value={scheduledHour}
                     onChange={(e) => setScheduledHour(e.target.value)}
@@ -531,8 +582,10 @@ export default function CustomerDashboard() {
               {scheduleSuggestion && (
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
                   {t("customer.suggested")}:{" "}
-                  <b>{scheduleSuggestion.suggested_provider_name || t("customer.noMatch")}</b> ·{" "}
-                  {scheduleSuggestion.estimated_travel_km ?? "-"} km ·{" "}
+                  <b>
+                    {scheduleSuggestion.suggested_provider_name || t("customer.noMatch")}
+                  </b>{" "}
+                  · {scheduleSuggestion.estimated_travel_km ?? "-"} km ·{" "}
                   {t("customer.conflictsAvoided")}: {scheduleSuggestion.conflict_count}
                 </div>
               )}
@@ -569,7 +622,9 @@ export default function CustomerDashboard() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700">{t("common.city")}</label>
+                <label className="text-xs font-semibold text-slate-700">
+                  {t("common.city")}
+                </label>
                 <input
                   required
                   value={city}
@@ -580,12 +635,12 @@ export default function CustomerDashboard() {
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 cursor-pointer"
               >
                 {t("customer.confirmBooking")}
               </button>
               {bookingMsg && (
-                <div className="text-xs font-semibold text-indigo-700 bg-indigo-50 p-2 rounded-lg">
+                <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 p-2 rounded-lg">
                   {renderMsg(bookingMsg)}
                 </div>
               )}
@@ -597,7 +652,7 @@ export default function CustomerDashboard() {
       {tab === "bookings" && (
         <div className="space-y-4">
           {bookingMsg && (
-            <div className="p-3 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-semibold">
+            <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold">
               {renderMsg(bookingMsg)}
             </div>
           )}
@@ -607,22 +662,26 @@ export default function CustomerDashboard() {
             </div>
           ) : (
             bookings.map((b) => (
-              <div key={b.id} className="bg-white rounded-2xl border border-slate-200 p-5">
+              <div
+                key={b.id}
+                className="bg-white rounded-2xl border border-slate-200 p-5"
+              >
                 <div className="flex flex-wrap justify-between items-start gap-3">
                   <div>
-                    <div className="text-xs font-bold text-indigo-600">{b.booking_code}</div>
+                    <div className="text-xs font-bold text-emerald-600">
+                      {b.booking_code}
+                    </div>
                     <h3 className="font-bold text-slate-900">{b.service_name}</h3>
                     <div className="text-xs text-slate-500 mt-0.5">
                       {t("customer.providerLabel")}: {b.provider_name || t("customer.pendingAssignment")} ·{" "}
-                      {t("customer.scheduledLabel")}:{" "}
-                      {new Date(b.scheduled_at).toLocaleString(dateLocale)}
+                      {t("customer.scheduledLabel")}: {new Date(b.scheduled_at).toLocaleString(dateLocale)}
                     </div>
                     <div className="text-xs text-slate-500">
                       {t("common.address")}: {b.service_address}
                     </div>
                   </div>
                   <div className="text-right">
-                    <span className="inline-block px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700">
+                    <span className="inline-block px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700">
                       {formatStatus(b.status)}
                     </span>
                     <div className="text-sm font-extrabold text-slate-900 mt-1">
@@ -635,14 +694,16 @@ export default function CustomerDashboard() {
                 </div>
 
                 <div className="mt-4 flex flex-wrap gap-2">
-                  {b.payment_status !== "paid" && b.status !== "cancelled" && b.status !== "rejected" && (
-                    <button
-                      onClick={() => handlePay(b.id)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      <CreditCard className="w-3.5 h-3.5" /> {t("customer.payNow")}
-                    </button>
-                  )}
+                  {b.payment_status !== "paid" &&
+                    b.status !== "cancelled" &&
+                    b.status !== "rejected" && (
+                      <button
+                        onClick={() => handlePay(b.id)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" /> {t("customer.payNow")}
+                      </button>
+                    )}
                   {["pending", "confirmed", "in_progress"].includes(b.status) && (
                     <button
                       onClick={() => handleCancel(b.id)}
@@ -653,7 +714,13 @@ export default function CustomerDashboard() {
                   )}
                   {b.status === "completed" && (
                     <button
-                      onClick={() => setReviewForm({ booking_id: b.id, rating: 5, comment: "" })}
+                      onClick={() =>
+                        setReviewForm({
+                          booking_id: b.id,
+                          rating: 5,
+                          comment: "",
+                        })
+                      }
                       className="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-semibold cursor-pointer"
                     >
                       {t("customer.submitReview")}
@@ -662,10 +729,18 @@ export default function CustomerDashboard() {
                 </div>
 
                 {reviewForm.booking_id === b.id && (
-                  <form onSubmit={handleSubmitReview} className="mt-3 p-3 rounded-xl bg-slate-50 flex flex-wrap gap-2 items-center">
+                  <form
+                    onSubmit={handleSubmitReview}
+                    className="mt-3 p-3 rounded-xl bg-slate-50 flex flex-wrap gap-2 items-center"
+                  >
                     <select
                       value={reviewForm.rating}
-                      onChange={(e) => setReviewForm({ ...reviewForm, rating: Number(e.target.value) })}
+                      onChange={(e) =>
+                        setReviewForm({
+                          ...reviewForm,
+                          rating: Number(e.target.value),
+                        })
+                      }
                       className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
                     >
                       {[5, 4, 3, 2, 1].map((r) => (
@@ -677,10 +752,15 @@ export default function CustomerDashboard() {
                     <input
                       placeholder={t("customer.reviewPlaceholder")}
                       value={reviewForm.comment}
-                      onChange={(e) => setReviewForm({ ...reviewForm, comment: e.target.value })}
+                      onChange={(e) =>
+                        setReviewForm({ ...reviewForm, comment: e.target.value })
+                      }
                       className="flex-1 rounded-lg border border-slate-300 px-3 py-1 text-xs"
                     />
-                    <button type="submit" className="px-3 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
+                    <button
+                      type="submit"
+                      className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                    >
                       {t("common.post")}
                     </button>
                   </form>
@@ -696,17 +776,25 @@ export default function CustomerDashboard() {
           <div className="lg:col-span-2 space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
-                <Cpu className="w-4 h-4 text-indigo-600" /> {t("customer.maintenanceAlerts")}
+                <Cpu className="w-4 h-4 text-emerald-600" />{" "}
+                {t("customer.maintenanceAlerts")}
               </h2>
               {predictions.length === 0 ? (
                 <div className="text-xs text-slate-500">{t("customer.noAppliances")}</div>
               ) : (
                 <div className="space-y-3">
                   {predictions.map((p) => (
-                    <div key={p.appliance_id} className="p-4 rounded-xl border border-slate-200 flex flex-wrap justify-between items-start gap-3">
+                    <div
+                      key={p.appliance_id}
+                      className="p-4 rounded-xl border border-slate-200 flex flex-wrap justify-between items-start gap-3"
+                    >
                       <div>
-                        <div className="font-bold text-sm text-slate-900">{p.appliance_name}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">{p.recommendation}</div>
+                        <div className="font-bold text-sm text-slate-900">
+                          {p.appliance_name}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {p.recommendation}
+                        </div>
                         <div className="text-[11px] text-slate-400 mt-1">
                           {t("customer.suggestedDate")}: {p.suggested_maintenance_date} ·{" "}
                           {t("common.model")}: {p.model_used}
@@ -721,7 +809,11 @@ export default function CustomerDashboard() {
                               : "bg-emerald-100 text-emerald-700"
                         }`}
                       >
-                        {p.risk_level === "high" ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                        {p.risk_level === "high" ? (
+                          <AlertTriangle className="w-3 h-3" />
+                        ) : (
+                          <CheckCircle2 className="w-3 h-3" />
+                        )}
                         {formatStatus(p.risk_level)} ({(p.failure_risk_score * 100).toFixed(0)}%)
                       </span>
                     </div>
@@ -731,12 +823,17 @@ export default function CustomerDashboard() {
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <h3 className="font-bold text-slate-900 mb-3">{t("customer.maintenanceRecords")}</h3>
+              <h3 className="font-bold text-slate-900 mb-3">
+                {t("customer.maintenanceRecords")}
+              </h3>
               {records.length === 0 ? (
                 <div className="text-xs text-slate-500">{t("customer.noRecords")}</div>
               ) : (
                 records.map((r) => (
-                  <div key={r.id} className="py-2.5 border-b border-slate-100 last:border-0 text-xs">
+                  <div
+                    key={r.id}
+                    className="py-2.5 border-b border-slate-100 last:border-0 text-xs"
+                  >
                     <div className="font-semibold text-slate-800">
                       {r.service_type} — {r.performed_date} (₹{r.cost})
                     </div>
@@ -748,18 +845,27 @@ export default function CustomerDashboard() {
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 h-fit">
-            <h3 className="font-bold text-slate-900 mb-3">{t("customer.registerAppliance")}</h3>
+            <h3 className="font-bold text-slate-900 mb-3">
+              {t("customer.registerAppliance")}
+            </h3>
             <form onSubmit={handleAddAppliance} className="space-y-3">
               <input
                 required
                 placeholder={t("customer.applianceNamePlaceholder")}
                 value={newAppliance.name}
-                onChange={(e) => setNewAppliance({ ...newAppliance, name: e.target.value })}
+                onChange={(e) =>
+                  setNewAppliance({ ...newAppliance, name: e.target.value })
+                }
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
               <select
                 value={newAppliance.appliance_type}
-                onChange={(e) => setNewAppliance({ ...newAppliance, appliance_type: e.target.value })}
+                onChange={(e) =>
+                  setNewAppliance({
+                    ...newAppliance,
+                    appliance_type: e.target.value,
+                  })
+                }
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               >
                 {["air_conditioner", "washing_machine", "refrigerator", "water_heater", "water_purifier"].map((k) => (
@@ -771,7 +877,9 @@ export default function CustomerDashboard() {
               <input
                 placeholder={t("customer.brandPlaceholder")}
                 value={newAppliance.brand}
-                onChange={(e) => setNewAppliance({ ...newAppliance, brand: e.target.value })}
+                onChange={(e) =>
+                  setNewAppliance({ ...newAppliance, brand: e.target.value })
+                }
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
               <div>
@@ -781,7 +889,12 @@ export default function CustomerDashboard() {
                 <input
                   type="date"
                   value={newAppliance.installation_date}
-                  onChange={(e) => setNewAppliance({ ...newAppliance, installation_date: e.target.value })}
+                  onChange={(e) =>
+                    setNewAppliance({
+                      ...newAppliance,
+                      installation_date: e.target.value,
+                    })
+                  }
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -796,14 +909,17 @@ export default function CustomerDashboard() {
                   max="24"
                   value={newAppliance.usage_hours_per_day}
                   onChange={(e) =>
-                    setNewAppliance({ ...newAppliance, usage_hours_per_day: Number(e.target.value) })
+                    setNewAppliance({
+                      ...newAppliance,
+                      usage_hours_per_day: Number(e.target.value),
+                    })
                   }
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
               <button
                 type="submit"
-                className="w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+                className="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
               >
                 {t("customer.addAppliance")}
               </button>
@@ -824,7 +940,8 @@ export default function CustomerDashboard() {
         <div className="bg-white rounded-2xl border border-slate-200 grid md:grid-cols-3 overflow-hidden min-h-[420px]">
           <div className="border-r border-slate-200 p-4 space-y-2">
             <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2 mb-3">
-              <MessageCircle className="w-4 h-4 text-indigo-600" /> {t("customer.conversations")}
+              <MessageCircle className="w-4 h-4 text-emerald-600" />{" "}
+              {t("customer.conversations")}
             </h3>
             {conversations.length === 0 ? (
               <div className="text-xs text-slate-500">{t("customer.noConversations")}</div>
@@ -838,7 +955,9 @@ export default function CustomerDashboard() {
                     setChatMessages(res.data);
                   }}
                   className={`p-3 rounded-xl cursor-pointer text-xs ${
-                    activeConvId === c.id ? "bg-indigo-50 text-indigo-900 font-bold" : "hover:bg-slate-50"
+                    activeConvId === c.id
+                      ? "bg-emerald-50 text-emerald-900 font-bold"
+                      : "hover:bg-slate-50"
                   }`}
                 >
                   {c.other_party_name}
@@ -854,21 +973,30 @@ export default function CustomerDashboard() {
                 </div>
               ) : (
                 chatMessages.map((m) => (
-                  <div key={m.id} className="p-2.5 rounded-xl bg-slate-100 text-xs">
+                  <div
+                    key={m.id}
+                    className="p-2.5 rounded-xl bg-slate-100 text-xs"
+                  >
                     <span className="font-bold">{m.sender_name}: </span>
                     {m.content}
                   </div>
                 ))
               )}
             </div>
-            <form onSubmit={handleSendChat} className="p-3 border-t border-slate-200 flex gap-2">
+            <form
+              onSubmit={handleSendChat}
+              className="p-3 border-t border-slate-200 flex gap-2"
+            >
               <input
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 placeholder={t("customer.typeMessage")}
                 className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
-              <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+              >
                 {t("common.send")}
               </button>
             </form>
@@ -877,15 +1005,21 @@ export default function CustomerDashboard() {
       )}
 
       {tab === "profile" && profile && (
-        <form onSubmit={handleSaveProfile} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-xl space-y-4">
+        <form
+          onSubmit={handleSaveProfile}
+          className="bg-white rounded-2xl border border-slate-200 p-6 max-w-xl space-y-4"
+        >
           <h2 className="font-bold text-slate-900 flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-indigo-600" /> {t("customer.profileHeading")}
+            <MapPin className="w-4 h-4 text-emerald-600" />{" "}
+            {t("customer.profileHeading")}
           </h2>
           <div>
             <label className="text-xs font-semibold text-slate-700 block mb-1">{t("auth.fullName")}</label>
             <input
               value={profile.full_name || ""}
-              onChange={(e) => setProfile({ ...profile, full_name: e.target.value })}
+              onChange={(e) =>
+                setProfile({ ...profile, full_name: e.target.value })
+              }
               placeholder={t("auth.fullName")}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
@@ -904,7 +1038,9 @@ export default function CustomerDashboard() {
             <textarea
               rows={2}
               value={profile.default_address || ""}
-              onChange={(e) => setProfile({ ...profile, default_address: e.target.value })}
+              onChange={(e) =>
+                setProfile({ ...profile, default_address: e.target.value })
+              }
               placeholder={t("customer.defaultAddressPlaceholder")}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
@@ -923,7 +1059,9 @@ export default function CustomerDashboard() {
               <label className="text-xs font-semibold text-slate-700 block mb-1">{t("common.postalCode")}</label>
               <input
                 value={profile.postal_code || ""}
-                onChange={(e) => setProfile({ ...profile, postal_code: e.target.value })}
+                onChange={(e) =>
+                  setProfile({ ...profile, postal_code: e.target.value })
+                }
                 placeholder={t("common.postalCode")}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
@@ -938,7 +1076,10 @@ export default function CustomerDashboard() {
             <LanguageSwitcher />
           </div>
 
-          <button type="submit" className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
+          <button
+            type="submit"
+            className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+          >
             {t("customer.saveProfile")}
           </button>
           {profileMsg && (
