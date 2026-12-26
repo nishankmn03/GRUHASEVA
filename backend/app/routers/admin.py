@@ -125,14 +125,21 @@ def list_all_providers(_admin: User = Depends(require_admin), db: Session = Depe
         .order_by(ProviderProfile.created_at.desc())
         .all()
     )
+    provider_ids = [p.id for p, _ in rows]
+    ver_map: dict[int, ProviderVerification] = {}
+    if provider_ids:
+        for v in (
+            db.query(ProviderVerification)
+            .filter(ProviderVerification.provider_id.in_(provider_ids))
+            .order_by(ProviderVerification.created_at.desc())
+            .all()
+        ):
+            if v.provider_id not in ver_map:
+                ver_map[v.provider_id] = v
+
     result = []
     for p, u in rows:
-        latest_ver = (
-            db.query(ProviderVerification)
-            .filter(ProviderVerification.provider_id == p.id)
-            .order_by(ProviderVerification.created_at.desc())
-            .first()
-        )
+        latest_ver = ver_map.get(p.id)
         result.append(
             {
                 "provider_id": p.id,
@@ -202,10 +209,24 @@ def verify_provider(
 @router.get("/bookings")
 def admin_list_bookings(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     rows = db.query(Booking).order_by(Booking.created_at.desc()).limit(200).all()
+    if not rows:
+        return []
+    cust_ids = {b.customer_id for b in rows if b.customer_id}
+    svc_ids = {b.service_id for b in rows if b.service_id}
+    user_map = (
+        {u.id: u for u in db.query(User).filter(User.id.in_(cust_ids)).all()}
+        if cust_ids
+        else {}
+    )
+    svc_map = (
+        {s.id: s for s in db.query(Service).filter(Service.id.in_(svc_ids)).all()}
+        if svc_ids
+        else {}
+    )
     out = []
     for b in rows:
-        cust = db.query(User).filter(User.id == b.customer_id).first()
-        svc = db.query(Service).filter(Service.id == b.service_id).first()
+        cust = user_map.get(b.customer_id)
+        svc = svc_map.get(b.service_id)
         out.append(
             {
                 "id": b.id,

@@ -86,14 +86,39 @@ def get_customer_bookings(
         .order_by(Booking.scheduled_at.desc())
         .all()
     )
+    if not rows:
+        return []
+    booking_ids = [b.id for b in rows]
+    svc_ids = {b.service_id for b in rows if b.service_id}
+    prov_ids = {b.provider_id for b in rows if b.provider_id}
+
+    services = db.query(Service).filter(Service.id.in_(svc_ids)).all() if svc_ids else []
+    svc_map = {s.id: s for s in services}
+    cat_ids = {s.category_id for s in services if s.category_id}
+    cat_map = (
+        {c.id: c for c in db.query(ServiceCategory).filter(ServiceCategory.id.in_(cat_ids)).all()}
+        if cat_ids
+        else {}
+    )
+    provs = db.query(ProviderProfile).filter(ProviderProfile.id.in_(prov_ids)).all() if prov_ids else []
+    prov_map = {p.id: p for p in provs}
+    prov_user_ids = {p.user_id for p in provs if p.user_id}
+    prov_user_map = (
+        {u.id: u for u in db.query(User).filter(User.id.in_(prov_user_ids)).all()}
+        if prov_user_ids
+        else {}
+    )
+    pay_map = {p.booking_id: p for p in db.query(Payment).filter(Payment.booking_id.in_(booking_ids)).all()}
+    rev_map = {r.booking_id: r for r in db.query(Review).filter(Review.booking_id.in_(booking_ids)).all()}
+
     results = []
     for b in rows:
-        svc = db.query(Service).filter(Service.id == b.service_id).first()
-        cat = db.query(ServiceCategory).filter(ServiceCategory.id == svc.category_id).first() if svc else None
-        prov = db.query(ProviderProfile).filter(ProviderProfile.id == b.provider_id).first() if b.provider_id else None
-        prov_user = db.query(User).filter(User.id == prov.user_id).first() if prov else None
-        pay = db.query(Payment).filter(Payment.booking_id == b.id).first()
-        rev = db.query(Review).filter(Review.booking_id == b.id).first()
+        svc = svc_map.get(b.service_id)
+        cat = cat_map.get(svc.category_id) if svc else None
+        prov = prov_map.get(b.provider_id) if b.provider_id else None
+        prov_user = prov_user_map.get(prov.user_id) if prov else None
+        pay = pay_map.get(b.id)
+        rev = rev_map.get(b.id)
         results.append(
             {
                 "id": b.id,

@@ -46,48 +46,104 @@ VALID_TRANSITIONS = {
 }
 
 
-def _serialize_booking(b: Booking, db: Session) -> BookingOut:
-    cust = db.query(User).filter(User.id == b.customer_id).first()
-    prov = db.query(ProviderProfile).filter(ProviderProfile.id == b.provider_id).first() if b.provider_id else None
-    prov_user = db.query(User).filter(User.id == prov.user_id).first() if prov else None
-    svc = db.query(Service).filter(Service.id == b.service_id).first()
-    cat = db.query(ServiceCategory).filter(ServiceCategory.id == svc.category_id).first() if svc else None
-    pay = db.query(Payment).filter(Payment.booking_id == b.id).first()
-    rev = db.query(Review).filter(Review.booking_id == b.id).first()
-    hist = (
+def _serialize_bookings_batch(rows: list[Booking], db: Session) -> list[BookingOut]:
+    if not rows:
+        return []
+    booking_ids = [b.id for b in rows]
+    customer_ids = {b.customer_id for b in rows if b.customer_id}
+    provider_ids = {b.provider_id for b in rows if b.provider_id}
+    service_ids = {b.service_id for b in rows if b.service_id}
+
+    provs = (
+        db.query(ProviderProfile).filter(ProviderProfile.id.in_(provider_ids)).all()
+        if provider_ids
+        else []
+    )
+    prov_map = {p.id: p for p in provs}
+    prov_user_ids = {p.user_id for p in provs if p.user_id}
+    all_user_ids = customer_ids | prov_user_ids
+    user_map = (
+        {u.id: u for u in db.query(User).filter(User.id.in_(all_user_ids)).all()}
+        if all_user_ids
+        else {}
+    )
+
+    services = (
+        db.query(Service).filter(Service.id.in_(service_ids)).all()
+        if service_ids
+        else []
+    )
+    svc_map = {s.id: s for s in services}
+    cat_ids = {s.category_id for s in services if s.category_id}
+    cat_map = (
+        {c.id: c for c in db.query(ServiceCategory).filter(ServiceCategory.id.in_(cat_ids)).all()}
+        if cat_ids
+        else {}
+    )
+
+    pay_map = {
+        p.booking_id: p
+        for p in db.query(Payment).filter(Payment.booking_id.in_(booking_ids)).all()
+    }
+    rev_map = {
+        r.booking_id: r
+        for r in db.query(Review).filter(Review.booking_id.in_(booking_ids)).all()
+    }
+    hist_rows = (
         db.query(BookingStatusHistory)
-        .filter(BookingStatusHistory.booking_id == b.id)
+        .filter(BookingStatusHistory.booking_id.in_(booking_ids))
         .order_by(BookingStatusHistory.changed_at.asc())
         .all()
     )
-    return BookingOut(
-        id=b.id,
-        booking_code=b.booking_code,
-        customer_id=b.customer_id,
-        customer_name=cust.full_name if cust else None,
-        provider_id=b.provider_id,
-        provider_name=prov_user.full_name if prov_user else None,
-        service_id=b.service_id,
-        service_name=svc.name if svc else None,
-        category_name=cat.name if cat else None,
-        service_address=b.service_address,
-        city=b.city,
-        scheduled_at=b.scheduled_at,
-        estimated_duration_minutes=b.estimated_duration_minutes,
-        status=b.status,
-        issue_description=b.issue_description,
-        predicted_category=b.predicted_category,
-        damage_image_path=b.damage_image_path,
-        quoted_price=b.quoted_price,
-        final_price=b.final_price,
-        cancellation_reason=b.cancellation_reason,
-        payment_status=pay.payment_status if pay else "pending",
-        has_review=rev is not None,
-        review_rating=rev.rating if rev else None,
-        review_comment=rev.comment if rev else None,
-        created_at=b.created_at,
-        status_history=[BookingStatusHistoryOut.model_validate(h) for h in hist],
-    )
+    hist_map: dict[int, list[BookingStatusHistory]] = {}
+    for h in hist_rows:
+        hist_map.setdefault(h.booking_id, []).append(h)
+
+    results: list[BookingOut] = []
+    for b in rows:
+        cust = user_map.get(b.customer_id)
+        prov = prov_map.get(b.provider_id) if b.provider_id else None
+        prov_user = user_map.get(prov.user_id) if prov else None
+        svc = svc_map.get(b.service_id)
+        cat = cat_map.get(svc.category_id) if svc else None
+        pay = pay_map.get(b.id)
+        rev = rev_map.get(b.id)
+        hist = hist_map.get(b.id, [])
+        results.append(
+            BookingOut(
+                id=b.id,
+                booking_code=b.booking_code,
+                customer_id=b.customer_id,
+                customer_name=cust.full_name if cust else None,
+                provider_id=b.provider_id,
+                provider_name=prov_user.full_name if prov_user else None,
+                service_id=b.service_id,
+                service_name=svc.name if svc else None,
+                category_name=cat.name if cat else None,
+                service_address=b.service_address,
+                city=b.city,
+                scheduled_at=b.scheduled_at,
+                estimated_duration_minutes=b.estimated_duration_minutes,
+                status=b.status,
+                issue_description=b.issue_description,
+                predicted_category=b.predicted_category,
+                damage_image_path=b.damage_image_path,
+                quoted_price=b.quoted_price,
+                final_price=b.final_price,
+                cancellation_reason=b.cancellation_reason,
+                payment_status=pay.payment_status if pay else "pending",
+                has_review=rev is not None,
+                review_rating=rev.rating if rev else None,
+                review_comment=rev.comment if rev else None,
+                created_at=b.created_at,
+                status_history=[BookingStatusHistoryOut.model_validate(h) for h in hist],
+            )
+        )
+    return results
+
+
+def _serialize_booking(b: Booking, db: Session) -> BookingOut:
+    return _serialize_bookings_batch([b], db)[0]
 
 
 @router.post("/upload-damage")
@@ -265,7 +321,7 @@ def list_bookings(
         query = query.filter(Booking.status == status_filter)
 
     rows = query.order_by(Booking.scheduled_at.desc()).all()
-    return [_serialize_booking(b, db) for b in rows]
+    return _serialize_bookings_batch(rows, db)
 
 
 @router.get("/{booking_id}", response_model=BookingOut)
