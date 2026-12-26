@@ -185,4 +185,7 @@ def serve_spa(full_path: str):
     index_file = _resolve_web_index()
     if index_file is None:
         return {"message": "GRUHASEVA API running. Visit /docs for OpenAPI documentation."}
-    return FileResponse(index_file)
+    return FileResponse(
+        index_file,
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )

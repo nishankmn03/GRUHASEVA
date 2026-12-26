@@ -231,7 +231,7 @@ def seed_database(db: Session) -> None:
         prov_u, prov_p, prov_slugs = providers[idx % 5]  # verified providers
         svc = service_map[prov_slugs[idx % len(prov_slugs)]]
         status = "completed" if days_ago > 1 else rng.choice(["confirmed", "pending"])
-        if idx % 15 == 0 and days_ago > 3:
+        if idx % 14 == 0 and days_ago > 3:
             status = "cancelled"
 
         b = Booking(
