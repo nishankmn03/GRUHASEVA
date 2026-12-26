@@ -70,33 +70,33 @@ export default function CustomerDashboard() {
   const navItems = [{ to: "/customer", label: t("nav.customerWorkspace") }];
 
   const loadAll = useCallback(async () => {
-    try {
-      const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, dmgRes] =
-        await Promise.all([
-          api.get("/services/categories"),
-          api.get("/services"),
-          api.get("/bookings"),
-          api.get("/customers/profile"),
-          api.get("/customers/appliances"),
-          api.get("/ai/maintenance-prediction"),
-          api.get("/customers/maintenance-records"),
-          api.get("/ai/damage-images").catch(() => ({ data: [] })),
-        ]);
-      setDamageImages(dmgRes.data || []);
-      setCategories(catRes.data);
-      setServices(svcRes.data);
-      setBookings(bkRes.data);
-      setProfile(profRes.data);
-      if (profRes.data?.default_address && !address) {
-        setAddress(profRes.data.default_address);
-      }
-      if (profRes.data?.city) setCity(profRes.data.city);
-      setAppliances(appRes.data);
-      setPredictions(predRes.data);
-      setRecords(recRes.data);
-    } catch {
-      // handled per section
+    const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, dmgRes] =
+      await Promise.allSettled([
+        api.get("/services/categories"),
+        api.get("/services"),
+        api.get("/bookings"),
+        api.get("/customers/profile"),
+        api.get("/customers/appliances"),
+        api.get("/ai/maintenance-prediction"),
+        api.get("/customers/maintenance-records"),
+        api.get("/ai/damage-images"),
+      ]);
+    if (dmgRes.status === "fulfilled") {
+      setDamageImages(dmgRes.value.data || []);
     }
+    if (catRes.status === "fulfilled") setCategories(catRes.value.data);
+    if (svcRes.status === "fulfilled") setServices(svcRes.value.data);
+    if (bkRes.status === "fulfilled") setBookings(bkRes.value.data);
+    if (profRes.status === "fulfilled") {
+      setProfile(profRes.value.data);
+      if (profRes.value.data?.default_address && !address) {
+        setAddress(profRes.value.data.default_address);
+      }
+      if (profRes.value.data?.city) setCity(profRes.value.data.city);
+    }
+    if (appRes.status === "fulfilled") setAppliances(appRes.value.data);
+    if (predRes.status === "fulfilled") setPredictions(predRes.value.data);
+    if (recRes.status === "fulfilled") setRecords(recRes.value.data);
   }, [address]);
 
   useEffect(() => {
@@ -930,6 +930,21 @@ export default function CustomerDashboard() {
               {t("customer.registeredAppliances", { count: appliances.length })}
             </div>
           </div>
+        </div>
+      )}
+
+      {tab === "profile" && !profile && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 max-w-xl flex items-center justify-between gap-4">
+          <div className="text-xs text-slate-600">
+            {t("common.loading") || "Loading profile..."}
+          </div>
+          <button
+            type="button"
+            onClick={loadAll}
+            className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+          >
+            Retry
+          </button>
         </div>
       )}
 

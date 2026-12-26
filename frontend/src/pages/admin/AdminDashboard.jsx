@@ -39,40 +39,36 @@ export default function AdminDashboard() {
   const timeLocale = language === "kn" ? "kn-IN" : "en-IN";
 
   const loadAll = useCallback(async () => {
-    try {
-      const [
-        sumRes,
-        anaRes,
-        provRes,
-        usrRes,
-        bkRes,
-        fcRes,
-        anomRes,
-        aiRes,
-        audRes,
-      ] = await Promise.all([
-        api.get("/admin/dashboard"),
-        api.get("/admin/analytics"),
-        api.get("/admin/providers"),
-        api.get("/admin/users"),
-        api.get("/admin/bookings"),
-        api.get("/ai/demand-forecast", { params: { horizon_days: 14 } }),
-        api.get("/admin/suspicious-activities"),
-        api.get("/admin/ai-monitoring"),
-        api.get("/admin/audit-logs"),
-      ]);
-      setSummary(sumRes.data);
-      setAnalytics(anaRes.data);
-      setProviders(provRes.data);
-      setUsers(usrRes.data);
-      setBookings(bkRes.data);
-      setForecast(fcRes.data);
-      setAnomalies(anomRes.data);
-      setAiMonitor(aiRes.data);
-      setAuditLogs(audRes.data);
-    } catch {
-      // handled per section
-    }
+    const [
+      sumRes,
+      anaRes,
+      provRes,
+      usrRes,
+      bkRes,
+      fcRes,
+      anomRes,
+      aiRes,
+      audRes,
+    ] = await Promise.allSettled([
+      api.get("/admin/dashboard"),
+      api.get("/admin/analytics"),
+      api.get("/admin/providers"),
+      api.get("/admin/users"),
+      api.get("/admin/bookings"),
+      api.get("/ai/demand-forecast", { params: { horizon_days: 14 } }),
+      api.get("/admin/suspicious-activities"),
+      api.get("/admin/ai-monitoring"),
+      api.get("/admin/audit-logs"),
+    ]);
+    if (sumRes.status === "fulfilled") setSummary(sumRes.value.data);
+    if (anaRes.status === "fulfilled") setAnalytics(anaRes.value.data);
+    if (provRes.status === "fulfilled") setProviders(provRes.value.data);
+    if (usrRes.status === "fulfilled") setUsers(usrRes.value.data);
+    if (bkRes.status === "fulfilled") setBookings(bkRes.value.data);
+    if (fcRes.status === "fulfilled") setForecast(fcRes.value.data);
+    if (anomRes.status === "fulfilled") setAnomalies(anomRes.value.data);
+    if (aiRes.status === "fulfilled") setAiMonitor(aiRes.value.data);
+    if (audRes.status === "fulfilled") setAuditLogs(audRes.value.data);
   }, []);
 
   useEffect(() => {

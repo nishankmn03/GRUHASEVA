@@ -26,20 +26,16 @@ export default function ProviderDashboard() {
   const dateLocale = language === "kn" ? "kn-IN" : "en-IN";
 
   const loadData = useCallback(async () => {
-    try {
-      const [dashRes, bkRes, availRes, svcRes] = await Promise.all([
-        api.get("/providers/me/dashboard"),
-        api.get("/bookings"),
-        api.get("/providers/availability"),
-        api.get("/services"),
-      ]);
-      setDashboard(dashRes.data);
-      setBookings(bkRes.data);
-      setAvailability(availRes.data);
-      setServices(svcRes.data);
-    } catch {
-      // handled silently
-    }
+    const [dashRes, bkRes, availRes, svcRes] = await Promise.allSettled([
+      api.get("/providers/me/dashboard"),
+      api.get("/bookings"),
+      api.get("/providers/availability"),
+      api.get("/services"),
+    ]);
+    if (dashRes.status === "fulfilled") setDashboard(dashRes.value.data);
+    if (bkRes.status === "fulfilled") setBookings(bkRes.value.data);
+    if (availRes.status === "fulfilled") setAvailability(availRes.value.data);
+    if (svcRes.status === "fulfilled") setServices(svcRes.value.data);
   }, []);
 
   useEffect(() => {
