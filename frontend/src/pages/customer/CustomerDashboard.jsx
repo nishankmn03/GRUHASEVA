@@ -7,7 +7,6 @@ import {
   Wrench,
   CreditCard,
   Star,
-  MessageCircle,
   Cpu,
   CheckCircle2,
   AlertTriangle,
@@ -53,10 +52,6 @@ export default function CustomerDashboard() {
   const [profile, setProfile] = useState(null);
   const [profileMsg, setProfileMsg] = useState(null);
   const [applianceMsg, setApplianceMsg] = useState(null);
-  const [conversations, setConversations] = useState([]);
-  const [activeConvId, setActiveConvId] = useState(null);
-  const [chatMessages, setChatMessages] = useState([]);
-  const [chatInput, setChatInput] = useState("");
 
   const [newAppliance, setNewAppliance] = useState({
     name: "",
@@ -76,7 +71,7 @@ export default function CustomerDashboard() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, convRes, dmgRes] =
+      const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, dmgRes] =
         await Promise.all([
           api.get("/services/categories"),
           api.get("/services"),
@@ -85,7 +80,6 @@ export default function CustomerDashboard() {
           api.get("/customers/appliances"),
           api.get("/ai/maintenance-prediction"),
           api.get("/customers/maintenance-records"),
-          api.get("/conversations"),
           api.get("/ai/damage-images").catch(() => ({ data: [] })),
         ]);
       setDamageImages(dmgRes.data || []);
@@ -100,13 +94,6 @@ export default function CustomerDashboard() {
       setAppliances(appRes.data);
       setPredictions(predRes.data);
       setRecords(recRes.data);
-      setConversations(convRes.data);
-      if (!activeConvId && convRes.data.length > 0) {
-        const firstId = convRes.data[0].id;
-        setActiveConvId(firstId);
-        const mRes = await api.get(`/conversations/${firstId}/messages`);
-        setChatMessages(mRes.data);
-      }
     } catch {
       // handled per section
     }
@@ -122,14 +109,8 @@ export default function CustomerDashboard() {
         if (evt?.type === "booking_status_updated") {
           loadAll();
         }
-        if (
-          evt?.type === "chat_message" &&
-          evt.payload?.conversation_id === activeConvId
-        ) {
-          setChatMessages((prev) => [...prev, evt.payload]);
-        }
       },
-      [loadAll, activeConvId],
+      [loadAll],
     ),
   );
 
@@ -254,39 +235,6 @@ export default function CustomerDashboard() {
     }
   };
 
-  const handleStartChat = async (providerId) => {
-    try {
-      const res = await api.post("/conversations", {
-        provider_id: Number(providerId),
-      });
-      setActiveConvId(res.data.id);
-      const msgs = await api.get(`/conversations/${res.data.id}/messages`);
-      setChatMessages(msgs.data);
-      setTab("messages");
-      loadAll();
-    } catch (err) {
-      const detail = err.response?.data?.detail;
-      setBookingMsg(detail ? { raw: detail } : { key: "customer.bookingFailed" });
-    }
-  };
-
-  const handleSendChat = async (e) => {
-    e.preventDefault();
-    if (!chatInput.trim() || !activeConvId) return;
-    try {
-      const res = await api.post(`/conversations/${activeConvId}/messages`, {
-        content: chatInput,
-      });
-      setChatMessages((prev) =>
-        prev.some((m) => m.id === res.data.id) ? prev : [...prev, res.data],
-      );
-      setChatInput("");
-    } catch (err) {
-      const detail = err.response?.data?.detail;
-      setBookingMsg(detail ? { raw: detail } : { key: "customer.bookingFailed" });
-    }
-  };
-
   const handleAddAppliance = async (e) => {
     e.preventDefault();
     await api.post("/customers/appliances", newAppliance);
@@ -331,7 +279,6 @@ export default function CustomerDashboard() {
           ["discover", t("customer.tabDiscover")],
           ["bookings", t("customer.tabBookings", { count: bookings.length })],
           ["maintenance", t("customer.tabMaintenance")],
-          ["messages", t("customer.tabMessages")],
           ["profile", t("customer.tabProfile")],
         ].map(([key, label]) => (
           <button
@@ -552,13 +499,6 @@ export default function CustomerDashboard() {
                           className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
                         >
                           {t("common.select")}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleStartChat(p.provider_id)}
-                          className="px-2.5 py-1 rounded-lg border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                        >
-                          {t("common.message")}
                         </button>
                       </div>
                     </div>
@@ -989,74 +929,6 @@ export default function CustomerDashboard() {
             <div className="mt-4 text-xs text-slate-500">
               {t("customer.registeredAppliances", { count: appliances.length })}
             </div>
-          </div>
-        </div>
-      )}
-
-      {tab === "messages" && (
-        <div className="bg-white rounded-2xl border border-slate-200 grid md:grid-cols-3 overflow-hidden min-h-[420px]">
-          <div className="border-r border-slate-200 p-4 space-y-2">
-            <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2 mb-3">
-              <MessageCircle className="w-4 h-4 text-emerald-600" />{" "}
-              {t("customer.conversations")}
-            </h3>
-            {conversations.length === 0 ? (
-              <div className="text-xs text-slate-500">{t("customer.noConversations")}</div>
-            ) : (
-              conversations.map((c) => (
-                <div
-                  key={c.id}
-                  onClick={async () => {
-                    setActiveConvId(c.id);
-                    const res = await api.get(`/conversations/${c.id}/messages`);
-                    setChatMessages(res.data);
-                  }}
-                  className={`p-3 rounded-xl cursor-pointer text-xs ${
-                    activeConvId === c.id
-                      ? "bg-emerald-50 text-emerald-900 font-bold"
-                      : "hover:bg-slate-50"
-                  }`}
-                >
-                  {c.other_party_name}
-                </div>
-              ))
-            )}
-          </div>
-          <div className="md:col-span-2 flex flex-col">
-            <div className="flex-1 p-4 space-y-2 overflow-y-auto max-h-96">
-              {!activeConvId ? (
-                <div className="text-xs text-slate-500 text-center py-10">
-                  {t("customer.selectConversation")}
-                </div>
-              ) : (
-                chatMessages.map((m) => (
-                  <div
-                    key={m.id}
-                    className="p-2.5 rounded-xl bg-slate-100 text-xs"
-                  >
-                    <span className="font-bold">{m.sender_name}: </span>
-                    {m.content}
-                  </div>
-                ))
-              )}
-            </div>
-            <form
-              onSubmit={handleSendChat}
-              className="p-3 pr-40 border-t border-slate-200 flex gap-2 bg-white"
-            >
-              <input
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder={t("customer.typeMessage")}
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
-              >
-                {t("common.send")}
-              </button>
-            </form>
           </div>
         </div>
       )}

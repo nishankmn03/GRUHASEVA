@@ -608,7 +608,6 @@ function renderCustomer() {
           ["bookings", `My Bookings (${d.bookings.length})`],
           ["maintenance", "Predictive Maintenance"],
           ["complaints", "Complaints & Support"],
-          ["messages", "Provider Chat"],
           ["profile", "Profile & Addresses"],
         ].map(([k, lbl]) => `<button class="tab ${state.customerTab === k ? "active" : ""}" onclick="state.customerTab='${k}';render()">${lbl}</button>`).join("")}
       </div>
@@ -779,9 +778,6 @@ function renderCustomer() {
                 ${["pending","confirmed","in_progress"].includes(b.status) ? `
                   <button class="btn btn-rose btn-sm" onclick="openCancelModal(${b.id})">Cancel</button>
                 ` : ""}
-                ${b.provider_id ? `
-                  <button class="btn btn-outline btn-sm" onclick="startProviderChat(${b.provider_id})">Message Provider</button>
-                ` : ""}
                 ${b.status === "completed" && !b.has_review ? `
                   <button class="btn btn-amber btn-sm" onclick="openReviewModal(${b.id})">Rate &amp; Review</button>
                 ` : ""}
@@ -904,8 +900,6 @@ function renderCustomer() {
         </div>
       ` : ""}
 
-      ${state.customerTab === "messages" ? renderChatSection(d) : ""}
-
       ${state.customerTab === "profile" ? `
         <div class="grid grid-2">
           <form onsubmit="saveCustomerProfile(event)" class="card">
@@ -975,7 +969,6 @@ function renderProviderCards(list) {
       <div class="flex-gap mt-3">
         <button class="btn btn-primary btn-sm" onclick="state.ui.selectedProviderId='${p.provider_id}';render()">Select</button>
         <button class="btn btn-outline btn-sm" onclick="viewProviderModal(${p.provider_id})">Profile &amp; Reviews</button>
-        <button class="btn btn-outline btn-sm" onclick="startProviderChat(${p.provider_id})">Message</button>
       </div>
     </div>
   `).join("") || `<div class="muted">No providers match current filters.</div>`;
@@ -1427,7 +1420,6 @@ function renderProvider() {
           ["bookings", "Booking Requests & History"],
           ["schedule", "Services, Working Hours & KYC"],
           ["profile", "Profile & Customer Reviews"],
-          ["messages", "Customer Chat"],
         ].map(([k, lbl]) => `<button class="tab ${state.providerTab === k ? "active" : ""}" onclick="state.providerTab='${k}';render()">${lbl}</button>`).join("")}
       </div>
 
@@ -1459,7 +1451,6 @@ function renderProvider() {
                 ` : ""}
                 ${b.status === "confirmed" ? `<button class="btn btn-primary btn-sm" onclick="provUpdateStatus(${b.id},'in_progress')">Start Job</button>` : ""}
                 ${b.status === "in_progress" ? `<button class="btn btn-emerald btn-sm" onclick="openCompleteJobModal(${b.id}, ${b.quoted_price})">Mark Completed</button>` : ""}
-                <button class="btn btn-outline btn-sm" onclick="startCustomerChat(${b.customer_id}, ${b.id})">Message Customer</button>
               </div>
             </div>
           `).join("") || `<div class="card muted">No ${state.ui.providerJobFilter} bookings found.</div>`}
@@ -1535,7 +1526,6 @@ function renderProvider() {
         </div>
       ` : ""}
 
-      ${state.providerTab === "messages" ? renderChatSection(d) : ""}
     </div>
   `;
 }
