@@ -233,7 +233,7 @@ export default function DashboardLayout({ title, navItems, children }) {
       </header>
 
       {/* Dashboard Content */}
-      <main className="max-w-[1600px] mx-auto w-full px-4 sm:px-6 lg:px-10 py-8">
+      <main className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 pb-24">
         {/* Page Heading */}
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>

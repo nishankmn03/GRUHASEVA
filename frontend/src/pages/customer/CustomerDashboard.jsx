@@ -31,6 +31,7 @@ export default function CustomerDashboard() {
   const [nlpResult, setNlpResult] = useState(null);
   const [cvResult, setCvResult] = useState(null);
   const [uploadedDamagePath, setUploadedDamagePath] = useState(null);
+  const [damageImages, setDamageImages] = useState([]);
   const [uploadError, setUploadError] = useState("");
 
   // Recommendations & Scheduling
@@ -75,7 +76,7 @@ export default function CustomerDashboard() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, convRes] =
+      const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, convRes, dmgRes] =
         await Promise.all([
           api.get("/services/categories"),
           api.get("/services"),
@@ -85,7 +86,9 @@ export default function CustomerDashboard() {
           api.get("/ai/maintenance-prediction"),
           api.get("/customers/maintenance-records"),
           api.get("/conversations"),
+          api.get("/ai/damage-images").catch(() => ({ data: [] })),
         ]);
+      setDamageImages(dmgRes.data || []);
       setCategories(catRes.data);
       setServices(svcRes.data);
       setBookings(bkRes.data);
@@ -168,6 +171,7 @@ export default function CustomerDashboard() {
       if (!cvRes.data.requires_manual_selection) {
         setSelectedCategory(cvRes.data.category_slug);
       }
+      loadAll();
     } catch (err) {
       setUploadError(err.response?.data?.detail || t("customer.uploadFailed"));
     }
@@ -398,6 +402,13 @@ export default function CustomerDashboard() {
                   {uploadError && (
                     <div className="mt-2 text-xs text-rose-600 font-medium">{uploadError}</div>
                   )}
+                  {uploadedDamagePath && (
+                    <img
+                      src={uploadedDamagePath}
+                      alt="Uploaded damage preview"
+                      className="mt-2 w-44 h-28 object-cover rounded-xl border border-slate-200"
+                    />
+                  )}
                   {cvResult && (
                     <div className="mt-2 p-2.5 rounded-lg bg-amber-50 text-xs text-amber-900">
                       <b>{cvResult.predicted_damage}</b> →{" "}
@@ -410,6 +421,27 @@ export default function CustomerDashboard() {
                   )}
                 </div>
               </div>
+              {damageImages.length > 0 && (
+                <div className="mt-4 pt-3 border-t border-slate-200">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Stored Damage Photos ({damageImages.length})
+                  </div>
+                  <div className="flex flex-wrap gap-2.5">
+                    {damageImages.slice(0, 6).map((img) => (
+                      <div key={img.id} className="w-24 text-center">
+                        <img
+                          src={img.image_path}
+                          alt={img.predicted_damage || "Damage"}
+                          className="w-24 h-16 object-cover rounded-lg border border-slate-200"
+                        />
+                        <div className="text-[10px] text-slate-600 truncate mt-1">
+                          {img.suggested_category || "Saved"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
@@ -1010,7 +1042,7 @@ export default function CustomerDashboard() {
             </div>
             <form
               onSubmit={handleSendChat}
-              className="p-3 border-t border-slate-200 flex gap-2"
+              className="p-3 pr-40 border-t border-slate-200 flex gap-2 bg-white"
             >
               <input
                 value={chatInput}
