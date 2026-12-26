@@ -1,7 +1,7 @@
 {
   "module": "demand_forecasting",
   "category": "all",
-  "selected_model": "sarima",
+  "selected_model": "ridge_regression",
   "train_days": 48,
   "test_days": 13,
   "model_comparison": {
@@ -11,19 +11,19 @@
       "mape": 25.0
     },
     "ridge_regression": {
-      "mae": 0.3632,
-      "rmse": 0.5028,
-      "mape": 22.51
+      "mae": 0.3386,
+      "rmse": 0.4811,
+      "mape": 20.26
     },
     "random_forest": {
-      "mae": 0.3649,
-      "rmse": 0.5162,
-      "mape": 23.29
+      "mae": 0.3876,
+      "rmse": 0.5571,
+      "mape": 24.34
     },
     "gradient_boosting": {
-      "mae": 0.2189,
-      "rmse": 0.5179,
-      "mape": 6.79
+      "mae": 0.3002,
+      "rmse": 0.5781,
+      "mape": 12.6
     },
     "sarima": {
       "mae": 0.3761,

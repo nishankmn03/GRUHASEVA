@@ -23,6 +23,7 @@ const state = {
     conversations: [],
     activeConvId: null,
     chatMessages: [],
+    damageImages: [],
     profile: null,
     providerDash: null,
     providerAvail: [],
@@ -120,14 +121,25 @@ function connectWebSocket() {
   ws.onmessage = (evt) => {
     try {
       const msg = JSON.parse(evt.data);
-      if (msg.type === "booking_created" || msg.type === "booking_status_updated") {
+      if (
+        msg.type === "booking_created" ||
+        msg.type === "booking_status_updated" ||
+        msg.type === "review_submitted" ||
+        msg.type === "chat_message"
+      ) {
         loadNotifications();
+      }
+      if (msg.type === "booking_created" || msg.type === "booking_status_updated" || msg.type === "review_submitted") {
         if (window.location.pathname === "/customer") loadCustomerData().then(render);
         if (window.location.pathname === "/provider") loadProviderData().then(render);
       }
-      if (msg.type === "chat_message" && msg.payload?.conversation_id === state.data.activeConvId) {
-        state.data.chatMessages.push(msg.payload);
-        render();
+      if (msg.type === "chat_message") {
+        if (msg.payload?.conversation_id === state.data.activeConvId) {
+          if (!state.data.chatMessages.some((m) => m.id === msg.payload.id)) {
+            state.data.chatMessages.push(msg.payload);
+          }
+          render();
+        }
       }
     } catch {}
   };
@@ -528,7 +540,7 @@ async function viewProviderModal(providerId) {
 
 /* ==================== CUSTOMER DASHBOARD ==================== */
 async function loadCustomerData() {
-  const [cats, svcs, provs, bks, prof, apps, preds, recs, rems, locs, comps, convs] = await Promise.all([
+  const [cats, svcs, provs, bks, prof, apps, preds, recs, rems, locs, comps, convs, dmgImgs] = await Promise.all([
     apiFetch("/services/categories"),
     apiFetch("/services"),
     apiFetch(`/ai/recommend-providers?${new URLSearchParams({
@@ -546,6 +558,7 @@ async function loadCustomerData() {
     apiFetch("/customers/locations"),
     apiFetch("/complaints"),
     apiFetch("/conversations"),
+    apiFetch("/ai/damage-images").catch(() => []),
   ]);
   Object.assign(state.data, {
     categories: cats,
@@ -560,7 +573,14 @@ async function loadCustomerData() {
     locations: locs,
     complaints: comps,
     conversations: convs,
+    damageImages: dmgImgs || [],
   });
+  if (!state.data.activeConvId && state.data.conversations.length > 0) {
+    state.data.activeConvId = state.data.conversations[0].id;
+    try {
+      state.data.chatMessages = await apiFetch(`/conversations/${state.data.activeConvId}/messages`);
+    } catch {}
+  }
 }
 
 function renderCustomer() {
@@ -606,7 +626,7 @@ function renderCustomer() {
                   ${state.ui.nlpResult ? `<div class="alert alert-info"><b>${esc(state.ui.nlpResult.predicted_category)}</b> (${(state.ui.nlpResult.confidence*100).toFixed(1)}%)${state.ui.nlpResult.requires_manual_selection ? " — Low confidence, please verify manually." : ""}</div>` : ""}
                 </div>
                 <div>
-                  <label class="field-label">Upload Damage Photo (Computer Vision)</label>
+                  <label class="field-label">Upload Damage Photo (Computer Vision + Stored)</label>
                   <input type="file" accept="image/*" class="input" onchange="uploadDamagePhoto(this.files[0])" />
                   ${state.ui.uploadedDamagePath ? `<img src="${esc(state.ui.uploadedDamagePath)}" class="thumb-img" alt="Uploaded damage preview" />` : ""}
                   ${state.ui.cvResult ? `
@@ -617,6 +637,19 @@ function renderCustomer() {
                   ` : ""}
                 </div>
               </div>
+              ${d.damageImages?.length ? `
+                <div class="mt-4" style="border-top:1px solid var(--border);padding-top:12px">
+                  <div class="muted" style="font-weight:700;margin-bottom:8px">STORED DAMAGE PHOTOS (${d.damageImages.length})</div>
+                  <div class="flex-gap">
+                    ${d.damageImages.slice(0, 6).map((img) => `
+                      <div style="width:92px;font-size:10.5px;text-align:center">
+                        <img src="${esc(img.image_path)}" style="width:92px;height:62px;object-fit:cover;border-radius:8px;border:1px solid var(--border)" alt="${esc(img.predicted_damage || "Damage")}" />
+                        <div class="muted" style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(img.suggested_category || "Saved")}</div>
+                      </div>
+                    `).join("")}
+                  </div>
+                </div>
+              ` : ""}
             </div>
 
             <div class="card">
@@ -746,8 +779,14 @@ function renderCustomer() {
                 ${["pending","confirmed","in_progress"].includes(b.status) ? `
                   <button class="btn btn-rose btn-sm" onclick="openCancelModal(${b.id})">Cancel</button>
                 ` : ""}
-                ${b.status === "completed" ? `
+                ${b.provider_id ? `
+                  <button class="btn btn-outline btn-sm" onclick="startProviderChat(${b.provider_id})">Message Provider</button>
+                ` : ""}
+                ${b.status === "completed" && !b.has_review ? `
                   <button class="btn btn-amber btn-sm" onclick="openReviewModal(${b.id})">Rate &amp; Review</button>
+                ` : ""}
+                ${b.has_review ? `
+                  <span class="badge badge-amber">★ Rated ${b.review_rating}/5</span>
                 ` : ""}
               </div>
             </div>
@@ -978,25 +1017,33 @@ function applySavedLocation(locId) {
 }
 
 function renderChatSection(d) {
+  const activeConv = d.conversations.find((c) => c.id === d.activeConvId);
   return `
-    <div class="card grid" style="grid-template-columns:260px 1fr;padding:0;overflow:hidden;min-height:400px">
-      <div style="border-right:1px solid var(--border);padding:16px">
-        <b style="font-size:14px">Conversations</b>
+    <div class="card grid" style="grid-template-columns:250px 1fr;padding:0;overflow:hidden;min-height:400px">
+      <div style="border-right:1px solid var(--border);padding:14px">
+        <b style="font-size:13.5px">Conversations</b>
         <div class="mt-3">
           ${d.conversations.map((c) => `
-            <div onclick="openConversation(${c.id})" style="padding:10px;border-radius:10px;cursor:pointer;font-size:12.5px;margin-bottom:6px;background:${d.activeConvId === c.id ? "var(--primary-soft)" : "#f8fafc"};font-weight:${d.activeConvId === c.id ? "700" : "500"}">
+            <div onclick="openConversation(${c.id})" style="padding:9px;border-radius:9px;cursor:pointer;font-size:12px;margin-bottom:6px;background:${d.activeConvId === c.id ? "var(--primary-soft)" : "#f8fafc"};font-weight:${d.activeConvId === c.id ? "700" : "500"}">
               ${esc(c.other_party_name)}
             </div>
-          `).join("") || `<div class="muted">No conversations yet. Click "Message" on any provider.</div>`}
+          `).join("") || `<div class="muted">No conversations yet. Click "Message" on any provider or booking.</div>`}
         </div>
       </div>
       <div style="display:flex;flex-direction:column">
-        <div style="flex:1;padding:16px;max-height:340px;overflow-y:auto">
-          ${d.chatMessages.map((m) => `<div style="padding:8px 12px;background:#f1f5f9;border-radius:10px;margin-bottom:8px;font-size:12.5px"><b>${esc(m.sender_name)}:</b> ${esc(m.content)}</div>`).join("")}
+        <div style="padding:10px 14px;border-bottom:1px solid var(--border);font-size:12.5px;font-weight:700;background:#f8fafc">
+          ${activeConv ? `Chat with ${esc(activeConv.other_party_name)}` : "Select a conversation"}
         </div>
-        <form onsubmit="sendConvMessage(event)" style="display:flex;gap:8px;padding:12px;border-top:1px solid var(--border)">
-          <input id="conv-msg-input" class="input" placeholder="Type message..." />
-          <button type="submit" class="btn btn-primary btn-sm">Send</button>
+        <div id="chat-scroll-box" style="flex:1;padding:14px;max-height:320px;overflow-y:auto">
+          ${d.chatMessages.length === 0 ? `<div class="muted">No messages yet. Say hello below!</div>` : d.chatMessages.map((m) => `
+            <div style="padding:8px 12px;background:${m.sender_id === state.user?.id ? "var(--primary-soft)" : "#f1f5f9"};border-radius:10px;margin-bottom:8px;font-size:12.5px">
+              <b>${esc(m.sender_name)}:</b> ${esc(m.content)}
+            </div>
+          `).join("")}
+        </div>
+        <form onsubmit="sendConvMessage(event)" style="display:flex;gap:8px;padding:10px;border-top:1px solid var(--border)">
+          <input id="conv-msg-input" class="input" placeholder="${activeConv ? "Type message..." : "Select a conversation first..."}" ${activeConv ? "" : "disabled"} />
+          <button type="submit" class="btn btn-primary btn-sm" ${activeConv ? "" : "disabled"}>Send</button>
         </form>
       </div>
     </div>
@@ -1018,19 +1065,20 @@ async function runCustNlp() {
 
 async function uploadDamagePhoto(file) {
   if (!file) return;
-  const fd1 = new FormData(); fd1.append("file", file);
-  const fd2 = new FormData(); fd2.append("file", file);
-  const [cv, up] = await Promise.all([
-    apiFetch("/ai/classify-damage", { method: "POST", body: fd1 }),
-    apiFetch("/bookings/upload-damage", { method: "POST", body: fd2 }),
-  ]);
-  state.ui.cvResult = cv;
-  state.ui.uploadedDamagePath = up.image_path;
-  if (!cv.requires_manual_selection) {
-    state.ui.categoryFilter = cv.category_slug;
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    const cv = await apiFetch("/ai/classify-damage", { method: "POST", body: fd });
+    state.ui.cvResult = cv;
+    state.ui.uploadedDamagePath = cv.image_path;
+    if (!cv.requires_manual_selection) {
+      state.ui.categoryFilter = cv.category_slug;
+    }
     await loadCustomerData();
+    render();
+  } catch (err) {
+    alert(err.message || "Damage photo upload failed");
   }
-  render();
 }
 
 async function runSmartSchedule() {
@@ -1147,6 +1195,7 @@ async function confirmCancel(e, id) {
 function openReviewModal(id) {
   openModal(`
     <div class="flex-between mb-3"><h3>Rate &amp; Review Service</h3><button class="btn btn-outline btn-sm" onclick="closeModal()">Close</button></div>
+    <div id="rv-err" class="alert alert-error hidden"></div>
     <form onsubmit="confirmReview(event, ${id})">
       <div class="mb-3"><label class="field-label">Rating</label>
         <select id="rv-rating" class="select">
@@ -1164,19 +1213,54 @@ function openReviewModal(id) {
 }
 async function confirmReview(e, id) {
   e.preventDefault();
-  await apiFetch("/reviews", { method: "POST", json: { booking_id: id, rating: Number(document.getElementById("rv-rating").value), comment: document.getElementById("rv-comment").value } });
-  closeModal();
-  await loadCustomerData();
-  render();
+  const errEl = document.getElementById("rv-err");
+  if (errEl) errEl.classList.add("hidden");
+  try {
+    await apiFetch("/reviews", {
+      method: "POST",
+      json: {
+        booking_id: id,
+        rating: Number(document.getElementById("rv-rating").value),
+        comment: document.getElementById("rv-comment").value,
+      },
+    });
+    closeModal();
+    state.ui.bookingFeedback = "Thank you! Your rating has been submitted and the provider has been notified.";
+    await loadCustomerData();
+    render();
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+    } else {
+      alert(err.message);
+    }
+  }
 }
 
 async function startProviderChat(providerId) {
-  const res = await apiFetch("/conversations", { method: "POST", json: { provider_user_id: providerId } });
-  state.data.activeConvId = res.id;
-  state.data.chatMessages = await apiFetch(`/conversations/${res.id}/messages`);
-  state.customerTab = "messages";
-  await loadCustomerData();
-  render();
+  try {
+    const res = await apiFetch("/conversations", { method: "POST", json: { provider_id: Number(providerId) } });
+    state.data.activeConvId = res.id;
+    state.data.chatMessages = await apiFetch(`/conversations/${res.id}/messages`);
+    state.customerTab = "messages";
+    await loadCustomerData();
+    render();
+  } catch (err) {
+    alert(err.message || "Unable to open conversation");
+  }
+}
+async function startCustomerChat(customerId, bookingId = null) {
+  try {
+    const res = await apiFetch("/conversations", { method: "POST", json: { customer_id: Number(customerId), booking_id: bookingId } });
+    state.data.activeConvId = res.id;
+    state.data.chatMessages = await apiFetch(`/conversations/${res.id}/messages`);
+    state.providerTab = "messages";
+    await loadProviderData();
+    render();
+  } catch (err) {
+    alert(err.message || "Unable to open conversation");
+  }
 }
 async function openConversation(id) {
   state.data.activeConvId = id;
@@ -1185,11 +1269,23 @@ async function openConversation(id) {
 }
 async function sendConvMessage(e) {
   e.preventDefault();
-  const txt = document.getElementById("conv-msg-input")?.value?.trim();
-  if (!txt || !state.data.activeConvId) return;
-  const msg = await apiFetch(`/conversations/${state.data.activeConvId}/messages`, { method: "POST", json: { content: txt } });
-  state.data.chatMessages.push(msg);
-  render();
+  const inp = document.getElementById("conv-msg-input");
+  const txt = inp?.value?.trim();
+  if (!txt) return;
+  if (!state.data.activeConvId) {
+    alert("Please select a conversation first.");
+    return;
+  }
+  try {
+    const msg = await apiFetch(`/conversations/${state.data.activeConvId}/messages`, { method: "POST", json: { content: txt } });
+    if (!state.data.chatMessages.some((m) => m.id === msg.id)) {
+      state.data.chatMessages.push(msg);
+    }
+    if (inp) inp.value = "";
+    render();
+  } catch (err) {
+    alert(err.message || "Failed to send message");
+  }
 }
 async function addAppliance(e) {
   e.preventDefault();
@@ -1293,6 +1389,12 @@ async function loadProviderData() {
   state.data.providerAvail = avail;
   state.data.services = svcs;
   state.data.conversations = convs;
+  if (!state.data.activeConvId && convs.length > 0) {
+    state.data.activeConvId = convs[0].id;
+    try {
+      state.data.chatMessages = await apiFetch(`/conversations/${state.data.activeConvId}/messages`);
+    } catch {}
+  }
 }
 
 function renderProvider() {
@@ -1310,9 +1412,9 @@ function renderProvider() {
     <div class="container" style="padding:24px 20px">
       ${m && prof ? `
         <div class="grid grid-4 mb-4">
-          <div class="card"><div class="muted">Total Earnings</div><div style="font-size:24px;font-weight:800;color:var(--emerald)">₹${fmtINR(m.total_earnings_inr)}</div></div>
-          <div class="card"><div class="muted">Completed / Total</div><div style="font-size:24px;font-weight:800">${m.completed_bookings} / ${m.total_bookings}</div></div>
-          <div class="card"><div class="muted">Rating &amp; Completion</div><div style="font-size:24px;font-weight:800;color:var(--amber)">★ ${prof.average_rating} · ${m.completion_rate}%</div></div>
+          <div class="card"><div class="muted">Total Earnings</div><div style="font-size:19px;font-weight:800;color:var(--emerald)">₹${fmtINR(m.total_earnings_inr)}</div></div>
+          <div class="card"><div class="muted">Completed / Total</div><div style="font-size:19px;font-weight:800">${m.completed_bookings} / ${m.total_bookings}</div></div>
+          <div class="card"><div class="muted">Rating &amp; Completion</div><div style="font-size:19px;font-weight:800;color:var(--amber)">★ ${prof.average_rating} · ${m.completion_rate}%</div></div>
           <div class="card flex-between">
             <div><div class="muted">Verification</div><span class="badge badge-indigo">${esc(prof.verification_status)}</span></div>
             <button class="btn btn-sm ${prof.is_available ? "btn-emerald" : "btn-outline"}" onclick="toggleProviderOnline()">${prof.is_available ? "Available" : "Offline"}</button>
@@ -1357,6 +1459,7 @@ function renderProvider() {
                 ` : ""}
                 ${b.status === "confirmed" ? `<button class="btn btn-primary btn-sm" onclick="provUpdateStatus(${b.id},'in_progress')">Start Job</button>` : ""}
                 ${b.status === "in_progress" ? `<button class="btn btn-emerald btn-sm" onclick="openCompleteJobModal(${b.id}, ${b.quoted_price})">Mark Completed</button>` : ""}
+                <button class="btn btn-outline btn-sm" onclick="startCustomerChat(${b.customer_id}, ${b.id})">Message Customer</button>
               </div>
             </div>
           `).join("") || `<div class="card muted">No ${state.ui.providerJobFilter} bookings found.</div>`}
@@ -1577,11 +1680,11 @@ function renderAdmin() {
     <div class="container" style="padding:24px 20px">
       ${s ? `
         <div class="grid grid-5 mb-4">
-          <div class="card"><div class="muted">Users / Providers</div><div style="font-size:22px;font-weight:800">${s.total_users} / ${s.total_providers}</div></div>
-          <div class="card"><div class="muted">Pending Verifications</div><div style="font-size:22px;font-weight:800;color:var(--amber)">${s.pending_verifications}</div></div>
-          <div class="card"><div class="muted">Bookings (Completed)</div><div style="font-size:22px;font-weight:800">${s.total_bookings} (${s.completed_bookings})</div></div>
-          <div class="card"><div class="muted">Gross Revenue (Fees)</div><div style="font-size:18px;font-weight:800;color:var(--emerald)">₹${fmtINR(s.gross_revenue_inr)} (₹${fmtINR(s.platform_fees_inr)})</div></div>
-          <div class="card"><div class="muted">Open Anomalies / Complaints</div><div style="font-size:22px;font-weight:800;color:var(--rose)">${s.open_anomalies} / ${s.open_complaints}</div></div>
+          <div class="card"><div class="muted">Users / Providers</div><div style="font-size:18px;font-weight:800">${s.total_users} / ${s.total_providers}</div></div>
+          <div class="card"><div class="muted">Pending Verifications</div><div style="font-size:18px;font-weight:800;color:var(--amber)">${s.pending_verifications}</div></div>
+          <div class="card"><div class="muted">Bookings (Completed)</div><div style="font-size:18px;font-weight:800">${s.total_bookings} (${s.completed_bookings})</div></div>
+          <div class="card"><div class="muted">Gross Revenue (Fees)</div><div style="font-size:16px;font-weight:800;color:var(--emerald)">₹${fmtINR(s.gross_revenue_inr)} (₹${fmtINR(s.platform_fees_inr)})</div></div>
+          <div class="card"><div class="muted">Open Anomalies / Complaints</div><div style="font-size:18px;font-weight:800;color:var(--rose)">${s.open_anomalies} / ${s.open_complaints}</div></div>
         </div>
       ` : ""}
 

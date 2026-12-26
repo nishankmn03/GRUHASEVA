@@ -106,12 +106,13 @@ def seed_database(db: Session) -> None:
         ("kavya@gruhaseva.in", "9845033333", "Kavya Nair", "88 Palm Grove, Jayanagar", "Bengaluru", "560041", 12.9308, 77.5838),
     ]
     customers = []
+    customer_pw_hash = hash_password("Customer@123")
     for email, phone, name, addr, city, pin, lat, lon in customers_spec:
         u = User(
             email=email,
             phone=phone,
             full_name=name,
-            password_hash=hash_password("Customer@123"),
+            password_hash=customer_pw_hash,
             role="customer",
             is_verified=True,
         )
@@ -153,12 +154,13 @@ def seed_database(db: Session) -> None:
     ]
 
     providers = []
+    provider_pw_hash = hash_password("Provider@123")
     for email, phone, name, biz, bio, skills, exp, rate, ver_status, rating, rev_cnt, jobs, lat, lon, svc_slugs in providers_spec:
         u = User(
             email=email,
             phone=phone,
             full_name=name,
-            password_hash=hash_password("Provider@123"),
+            password_hash=provider_pw_hash,
             role="provider",
             is_verified=(ver_status == "approved"),
         )

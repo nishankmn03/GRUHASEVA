@@ -14,6 +14,7 @@ from app.schemas.communication import (
     MessageOut,
     NotificationOut,
 )
+from app.services.audit_service import create_notification
 from app.services.websocket_manager import ws_manager
 from app.utils.security import decode_access_token, require_any_authenticated
 
@@ -88,17 +89,22 @@ def create_or_get_conversation(
     db: Session = Depends(get_db),
 ):
     if current_user.role == "customer":
-        if not payload.provider_user_id:
-            raise HTTPException(status_code=400, detail="provider_user_id is required")
-        # Accept either provider user_id or provider_profile.id cleanly
-        prov_user = db.query(User).filter(User.id == payload.provider_user_id, User.role == "provider").first()
-        if not prov_user:
-            prov_prof = db.query(ProviderProfile).filter(ProviderProfile.id == payload.provider_user_id).first()
+        if payload.provider_id is not None:
+            prov_prof = db.query(ProviderProfile).filter(ProviderProfile.id == payload.provider_id).first()
             if not prov_prof:
                 raise HTTPException(status_code=404, detail="Provider not found")
             provider_user_id = prov_prof.user_id
+        elif payload.provider_user_id is not None:
+            prov_user = db.query(User).filter(User.id == payload.provider_user_id, User.role == "provider").first()
+            if prov_user:
+                provider_user_id = prov_user.id
+            else:
+                prov_prof = db.query(ProviderProfile).filter(ProviderProfile.id == payload.provider_user_id).first()
+                if not prov_prof:
+                    raise HTTPException(status_code=404, detail="Provider not found")
+                provider_user_id = prov_prof.user_id
         else:
-            provider_user_id = prov_user.id
+            raise HTTPException(status_code=400, detail="provider_id or provider_user_id is required")
         customer_id = current_user.id
     elif current_user.role == "provider":
         if not payload.customer_id:
@@ -184,10 +190,17 @@ async def send_chat_message(
     )
     conv.last_message_at = datetime.now(timezone.utc)
     db.add(msg)
+    recipient_id = conv.provider_user_id if current_user.id == conv.customer_id else conv.customer_id
+    create_notification(
+        db,
+        user_id=recipient_id,
+        title=f"New Message from {current_user.full_name}",
+        message=payload.content.strip()[:120],
+        notification_type="chat",
+        reference_id=conversation_id,
+    )
     db.commit()
     db.refresh(msg)
-
-    recipient_id = conv.provider_user_id if current_user.id == conv.customer_id else conv.customer_id
     out = MessageOut(
         id=msg.id,
         conversation_id=msg.conversation_id,

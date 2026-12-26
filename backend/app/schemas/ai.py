@@ -56,6 +56,8 @@ class DamageClassifyResponse(BaseModel):
     probabilities: List[Dict[str, Any]]
     disclaimer: str
     model_used: str
+    image_id: Optional[int] = None
+    image_path: Optional[str] = None
 
 
 class ChatRequest(BaseModel):

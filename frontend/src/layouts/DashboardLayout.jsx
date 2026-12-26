@@ -44,7 +44,9 @@ export default function DashboardLayout({ title, navItems, children }) {
       (evt) => {
         if (
           evt?.type === "booking_created" ||
-          evt?.type === "booking_status_updated"
+          evt?.type === "booking_status_updated" ||
+          evt?.type === "review_submitted" ||
+          evt?.type === "chat_message"
         ) {
           loadNotifications();
         }

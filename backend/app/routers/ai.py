@@ -1,20 +1,20 @@
-"""AI/ML REST endpoints integrating all 8 intelligent modules with logging & RBAC."""
+"""AI/ML REST endpoints integrating all 8 intelligent modules with lazy imports & damage image storage."""
 
 import json
+from pathlib import Path
 import time
 from typing import Optional
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+import uuid
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy.orm import Session
-from ai_services.anomaly_detection.service import detect_activity_anomaly
-from ai_services.chatbot.service import answer_chat_query
-from ai_services.complaint_classifier.service import classify_complaint_text, get_complaint_metrics
-from ai_services.damage_classification.service import classify_damage_image_bytes
-from ai_services.demand_forecasting.service import forecast_demand
-from ai_services.intelligent_scheduling.service import schedule_optimal_provider
-from ai_services.predictive_maintenance.service import predict_appliance_maintenance
-from ai_services.provider_recommendation.service import recommend_providers
+from app.config.settings import get_settings
 from app.database.session import get_db
-from app.models.intelligence import ChatbotConversation, RecommendationHistory, SuspiciousActivity
+from app.models.intelligence import (
+    ChatbotConversation,
+    DamageImage,
+    RecommendationHistory,
+    SuspiciousActivity,
+)
 from app.models.maintenance import Appliance, MaintenanceRecord
 from app.models.users import User
 from app.schemas.ai import (
@@ -39,6 +39,9 @@ from app.utils.security import (
 )
 
 router = APIRouter(prefix="/ai", tags=["AI & Machine Learning"])
+settings = get_settings()
+
+ALLOWED_IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
 @router.post("/classify-complaint", response_model=ComplaintClassifyResponse)
@@ -47,6 +50,8 @@ def api_classify_complaint(
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
+    from ai_services.complaint_classifier.service import classify_complaint_text
+
     t0 = time.perf_counter()
     res = classify_complaint_text(payload.text, payload.additional_info)
     latency = (time.perf_counter() - t0) * 1000
@@ -74,6 +79,8 @@ def api_recommend_providers(
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
+    from ai_services.provider_recommendation.service import recommend_providers
+
     t0 = time.perf_counter()
     res = recommend_providers(
         db=db,
@@ -114,6 +121,8 @@ def api_demand_forecast(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    from ai_services.demand_forecasting.service import forecast_demand
+
     t0 = time.perf_counter()
     res = forecast_demand(db=db, category_slug=category_slug, horizon_days=horizon_days)
     latency = (time.perf_counter() - t0) * 1000
@@ -136,11 +145,16 @@ async def api_classify_damage(
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
+    from ai_services.damage_classification.service import classify_damage_image_bytes
+
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Uploaded file must be an image")
     img_bytes = await file.read()
-    if len(img_bytes) > 10 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Image size exceeds 10MB limit")
+    if len(img_bytes) > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Image size exceeds {settings.MAX_UPLOAD_SIZE_MB}MB limit",
+        )
 
     t0 = time.perf_counter()
     try:
@@ -149,11 +163,37 @@ async def api_classify_damage(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     latency = (time.perf_counter() - t0) * 1000
 
+    # Persist uploaded customer photo on disk AND in database so it survives container restarts
+    ext = Path(file.filename or "damage.jpg").suffix.lower()
+    if ext not in ALLOWED_IMG_EXTS:
+        ext = ".png" if "png" in (file.content_type or "") else ".jpg"
+    owner_tag = current_user.id if current_user else "guest"
+    fname = f"dmg_{owner_tag}_{uuid.uuid4().hex[:10]}{ext}"
+    upload_dir = Path(settings.UPLOAD_DIR) / "damage"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    (upload_dir / fname).write_bytes(img_bytes)
+
+    dmg_record = DamageImage(
+        customer_id=current_user.id if current_user else None,
+        filename=fname,
+        mime_type=file.content_type or "image/jpeg",
+        file_path=f"/uploads/damage/{fname}",
+        image_bytes=img_bytes,
+        predicted_damage=res["predicted_damage"],
+        suggested_category=res["suggested_service_category"],
+        confidence=res["confidence"],
+    )
+    db.add(dmg_record)
+    db.flush()
+
+    res["image_id"] = dmg_record.id
+    res["image_path"] = f"/api/ai/damage-images/{dmg_record.id}"
+
     log_prediction(
         db,
         "damage_classification",
         current_user.id if current_user else None,
-        file.filename or "uploaded_image",
+        file.filename or fname,
         f"{res['predicted_damage']} -> {res['suggested_service_category']}",
         res["confidence"],
         latency,
@@ -162,12 +202,55 @@ async def api_classify_damage(
     return res
 
 
+@router.get("/damage-images")
+def list_stored_damage_images(
+    current_user: User = Depends(require_any_authenticated),
+    db: Session = Depends(get_db),
+):
+    """List customer-uploaded damage photos stored on disk & database."""
+    query = db.query(DamageImage)
+    if current_user.role != "admin":
+        query = query.filter(DamageImage.customer_id == current_user.id)
+    rows = query.order_by(DamageImage.created_at.desc()).limit(30).all()
+    return [
+        {
+            "id": r.id,
+            "filename": r.filename,
+            "image_path": f"/api/ai/damage-images/{r.id}",
+            "disk_path": r.file_path,
+            "predicted_damage": r.predicted_damage,
+            "suggested_category": r.suggested_category,
+            "confidence": r.confidence,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/damage-images/{image_id}")
+def get_stored_damage_image(image_id: int, db: Session = Depends(get_db)):
+    """Serve stored damage photo from local disk or fallback cleanly to DB binary."""
+    dmg = db.query(DamageImage).filter(DamageImage.id == image_id).first()
+    if not dmg:
+        raise HTTPException(status_code=404, detail="Damage image not found")
+
+    disk_file = Path(settings.UPLOAD_DIR) / "damage" / dmg.filename
+    data = disk_file.read_bytes() if disk_file.exists() else dmg.image_bytes
+    return Response(
+        content=data,
+        media_type=dmg.mime_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @router.post("/chat", response_model=ChatResponse)
 def api_chat(
     payload: ChatRequest,
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
+    from ai_services.chatbot.service import answer_chat_query
+
     res = answer_chat_query(
         query=payload.message,
         db=db,
@@ -195,6 +278,8 @@ def api_schedule(
     current_user: User = Depends(require_any_authenticated),
     db: Session = Depends(get_db),
 ):
+    from ai_services.intelligent_scheduling.service import schedule_optimal_provider
+
     t0 = time.perf_counter()
     res = schedule_optimal_provider(
         db=db,
@@ -226,6 +311,8 @@ def api_detect_anomaly(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    from ai_services.anomaly_detection.service import detect_activity_anomaly
+
     t0 = time.perf_counter()
     res = detect_activity_anomaly(
         bookings_last_24h=payload.bookings_last_24h,
@@ -264,6 +351,8 @@ def api_maintenance_prediction(
     current_user: User = Depends(require_any_authenticated),
     db: Session = Depends(get_db),
 ):
+    from ai_services.predictive_maintenance.service import predict_appliance_maintenance
+
     query = db.query(Appliance)
     if current_user.role == "customer":
         query = query.filter(Appliance.customer_id == current_user.id)
@@ -301,7 +390,8 @@ def api_maintenance_prediction(
 @router.get("/evaluation-metrics")
 def api_evaluation_metrics(_admin: User = Depends(require_admin)):
     """Return real offline evaluation reports generated by training pipelines."""
-    from pathlib import Path
+    from ai_services.complaint_classifier.service import get_complaint_metrics
+
     summary_path = Path(__file__).resolve().parents[3] / "ai_services" / "evaluation_summary.json"
     if summary_path.exists():
         return json.loads(summary_path.read_text(encoding="utf-8"))

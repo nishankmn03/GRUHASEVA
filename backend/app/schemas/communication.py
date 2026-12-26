@@ -19,6 +19,7 @@ class NotificationOut(BaseModel):
 
 class ConversationCreate(BaseModel):
     booking_id: Optional[int] = None
+    provider_id: Optional[int] = None
     provider_user_id: Optional[int] = None
     customer_id: Optional[int] = None
 

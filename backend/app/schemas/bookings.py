@@ -64,6 +64,9 @@ class BookingOut(BaseModel):
     final_price: Optional[float] = None
     cancellation_reason: Optional[str] = None
     payment_status: Optional[str] = None
+    has_review: bool = False
+    review_rating: Optional[int] = None
+    review_comment: Optional[str] = None
     created_at: datetime
     status_history: List[BookingStatusHistoryOut] = []
 

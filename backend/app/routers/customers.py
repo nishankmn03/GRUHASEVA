@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.database.session import get_db
-from app.models.bookings import Booking, Payment
+from app.models.bookings import Booking, Payment, Review
 from app.models.maintenance import Appliance, MaintenanceRecord, MaintenanceReminder
 from app.models.services import Service, ServiceCategory
 from app.models.users import CustomerProfile, Location, ProviderProfile, User
@@ -93,6 +93,7 @@ def get_customer_bookings(
         prov = db.query(ProviderProfile).filter(ProviderProfile.id == b.provider_id).first() if b.provider_id else None
         prov_user = db.query(User).filter(User.id == prov.user_id).first() if prov else None
         pay = db.query(Payment).filter(Payment.booking_id == b.id).first()
+        rev = db.query(Review).filter(Review.booking_id == b.id).first()
         results.append(
             {
                 "id": b.id,
@@ -107,9 +108,12 @@ def get_customer_bookings(
                 "scheduled_at": b.scheduled_at,
                 "estimated_duration_minutes": b.estimated_duration_minutes,
                 "status": b.status,
+                "damage_image_path": b.damage_image_path,
                 "quoted_price": b.quoted_price,
                 "final_price": b.final_price,
                 "payment_status": pay.payment_status if pay else "pending",
+                "has_review": rev is not None,
+                "review_rating": rev.rating if rev else None,
                 "created_at": b.created_at,
             }
         )

@@ -38,6 +38,7 @@ from app.models.intelligence import (
     ModelVersion,
     PredictionLog,
     AuditLog,
+    DamageImage,
 )
 
 __all__ = [
@@ -68,4 +69,5 @@ __all__ = [
     "ModelVersion",
     "PredictionLog",
     "AuditLog",
+    "DamageImage",
 ]

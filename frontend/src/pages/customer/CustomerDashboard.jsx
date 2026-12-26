@@ -98,6 +98,12 @@ export default function CustomerDashboard() {
       setPredictions(predRes.data);
       setRecords(recRes.data);
       setConversations(convRes.data);
+      if (!activeConvId && convRes.data.length > 0) {
+        const firstId = convRes.data[0].id;
+        setActiveConvId(firstId);
+        const mRes = await api.get(`/conversations/${firstId}/messages`);
+        setChatMessages(mRes.data);
+      }
     } catch {
       // handled per section
     }
@@ -156,14 +162,11 @@ export default function CustomerDashboard() {
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const [cvResData, uploadRes] = await Promise.all([
-        api.post("/ai/classify-damage", fd),
-        api.post("/bookings/upload-damage", fd),
-      ]);
-      setCvResult(cvResData.data);
-      setUploadedDamagePath(uploadRes.data.image_path);
-      if (!cvResData.data.requires_manual_selection) {
-        setSelectedCategory(cvResData.data.category_slug);
+      const cvRes = await api.post("/ai/classify-damage", fd);
+      setCvResult(cvRes.data);
+      setUploadedDamagePath(cvRes.data.image_path || null);
+      if (!cvRes.data.requires_manual_selection) {
+        setSelectedCategory(cvRes.data.category_slug);
       }
     } catch (err) {
       setUploadError(err.response?.data?.detail || t("customer.uploadFailed"));
@@ -236,31 +239,48 @@ export default function CustomerDashboard() {
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
-    await api.post("/reviews", reviewForm);
-    setReviewForm({ booking_id: null, rating: 5, comment: "" });
-    setBookingMsg({ key: "customer.reviewSaved" });
-    loadAll();
+    try {
+      await api.post("/reviews", reviewForm);
+      setReviewForm({ booking_id: null, rating: 5, comment: "" });
+      setBookingMsg({ key: "customer.reviewSaved" });
+      loadAll();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setBookingMsg(detail ? { raw: detail } : { key: "customer.bookingFailed" });
+    }
   };
 
   const handleStartChat = async (providerId) => {
-    const res = await api.post("/conversations", {
-      provider_user_id: providerId,
-    });
-    setActiveConvId(res.data.id);
-    const msgs = await api.get(`/conversations/${res.data.id}/messages`);
-    setChatMessages(msgs.data);
-    setTab("messages");
-    loadAll();
+    try {
+      const res = await api.post("/conversations", {
+        provider_id: Number(providerId),
+      });
+      setActiveConvId(res.data.id);
+      const msgs = await api.get(`/conversations/${res.data.id}/messages`);
+      setChatMessages(msgs.data);
+      setTab("messages");
+      loadAll();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setBookingMsg(detail ? { raw: detail } : { key: "customer.bookingFailed" });
+    }
   };
 
   const handleSendChat = async (e) => {
     e.preventDefault();
     if (!chatInput.trim() || !activeConvId) return;
-    const res = await api.post(`/conversations/${activeConvId}/messages`, {
-      content: chatInput,
-    });
-    setChatMessages((prev) => [...prev, res.data]);
-    setChatInput("");
+    try {
+      const res = await api.post(`/conversations/${activeConvId}/messages`, {
+        content: chatInput,
+      });
+      setChatMessages((prev) =>
+        prev.some((m) => m.id === res.data.id) ? prev : [...prev, res.data],
+      );
+      setChatInput("");
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setBookingMsg(detail ? { raw: detail } : { key: "customer.bookingFailed" });
+    }
   };
 
   const handleAddAppliance = async (e) => {
@@ -712,7 +732,7 @@ export default function CustomerDashboard() {
                       {t("customer.cancelBooking")}
                     </button>
                   )}
-                  {b.status === "completed" && (
+                  {b.status === "completed" && !b.has_review && (
                     <button
                       onClick={() =>
                         setReviewForm({
@@ -725,6 +745,11 @@ export default function CustomerDashboard() {
                     >
                       {t("customer.submitReview")}
                     </button>
+                  )}
+                  {b.has_review && (
+                    <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold">
+                      ★ {b.review_rating}/5
+                    </span>
                   )}
                 </div>
 

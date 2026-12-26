@@ -50,13 +50,13 @@ def test_e2e_messaging_complaints_and_maintenance(client: TestClient):
     prov_token = _login(client, "ramesh.plumbing@gruhaseva.in", "Provider@123")
     admin_token = _login(client, "admin@gruhaseva.in", "Admin@123")
 
-    # 1. Start conversation between customer and provider
+    # 1. Start conversation between customer and provider using provider_id (no User.id collision)
     provs = client.get("/api/providers?category_slug=plumbing").json()
     prov_id = provs[0]["id"]
     conv = client.post(
         "/api/conversations",
         headers={"Authorization": f"Bearer {cust_token}"},
-        json={"provider_user_id": prov_id},
+        json={"provider_id": prov_id},
     )
     assert conv.status_code == 201
     conv_id = conv.json()["id"]
@@ -74,6 +74,12 @@ def test_e2e_messaging_complaints_and_maintenance(client: TestClient):
     )
     assert prov_msgs.status_code == 200
     assert len(prov_msgs.json()) >= 1
+
+    prov_notifs = client.get(
+        "/api/notifications",
+        headers={"Authorization": f"Bearer {prov_token}"},
+    ).json()
+    assert any(n["notification_type"] == "chat" for n in prov_notifs)
 
     # 2. Submit complaint with automatic NLP categorization
     comp = client.post(

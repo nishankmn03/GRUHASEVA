@@ -5,8 +5,9 @@ import json
 import logging
 from pathlib import Path
 import sys
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -21,7 +22,7 @@ from app.database.base import Base
 from app.database.seed import seed_database
 from app.database.session import SessionLocal, engine
 import app.models  # noqa: F401 - register all 27 ORM tables
-from app.models.intelligence import ModelVersion
+from app.models.intelligence import DamageImage, ModelVersion
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.routers import admin, ai, auth, bookings, communication, customers, providers, reviews, services
 
@@ -83,6 +84,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
@@ -92,8 +94,33 @@ app.add_middleware(
 )
 app.add_middleware(RateLimitMiddleware)
 
+
+@app.middleware("http")
+async def _static_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(("/static/", "/assets/")):
+        response.headers.setdefault("Cache-Control", "public, max-age=3600")
+    return response
+
 uploads_dir = Path(settings.UPLOAD_DIR)
 uploads_dir.mkdir(parents=True, exist_ok=True)
+
+
+@app.get("/uploads/damage/{filename}", include_in_schema=False)
+def serve_damage_upload_with_db_fallback(filename: str):
+    disk_file = uploads_dir / "damage" / Path(filename).name
+    if disk_file.exists():
+        return FileResponse(disk_file)
+    db = SessionLocal()
+    try:
+        dmg = db.query(DamageImage).filter(DamageImage.filename == Path(filename).name).first()
+        if not dmg:
+            raise HTTPException(status_code=404, detail="Damage image not found")
+        return Response(content=dmg.image_bytes, media_type=dmg.mime_type)
+    finally:
+        db.close()
+
+
 app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 
 app.include_router(auth.router, prefix=settings.API_PREFIX)

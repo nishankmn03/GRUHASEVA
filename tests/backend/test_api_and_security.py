@@ -50,7 +50,7 @@ def test_health_and_database_tables(client: TestClient):
     res = client.get("/health")
     assert res.status_code == 200
     assert res.json()["status"] == "healthy"
-    assert len(Base.metadata.tables) == 27
+    assert len(Base.metadata.tables) == 28
 
 
 def test_auth_register_login_and_me(client: TestClient):
@@ -173,7 +173,7 @@ def test_full_booking_payment_and_review_workflow(client: TestClient):
     assert pay.status_code == 200
     assert pay.json()["payment_status"] == "paid"
 
-    # Customer submits review
+    # Customer submits review -> notifies provider and marks booking reviewed
     rev = client.post(
         "/api/reviews",
         headers={"Authorization": f"Bearer {cust_token}"},
@@ -181,6 +181,19 @@ def test_full_booking_payment_and_review_workflow(client: TestClient):
     )
     assert rev.status_code == 201
     assert rev.json()["rating"] == 5
+
+    bk_detail = client.get(
+        f"/api/bookings/{booking_id}",
+        headers={"Authorization": f"Bearer {cust_token}"},
+    ).json()
+    assert bk_detail["has_review"] is True
+    assert bk_detail["review_rating"] == 5
+
+    prov_notifs = client.get(
+        "/api/notifications",
+        headers={"Authorization": f"Bearer {prov_token}"},
+    ).json()
+    assert any(n["notification_type"] == "review" and "5-star" in n["message"] for n in prov_notifs)
 
 
 def test_admin_provider_verification_workflow(client: TestClient):

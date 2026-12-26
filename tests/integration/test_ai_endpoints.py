@@ -88,6 +88,7 @@ def test_demand_forecasting_admin_only(client: TestClient):
 
 
 def test_damage_classification_cv(client: TestClient):
+    cust_token = _login(client, "ananya@gruhaseva.in", "Customer@123")
     img = Image.new("RGB", (128, 128), color=(200, 175, 145))
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -95,12 +96,27 @@ def test_damage_classification_cv(client: TestClient):
 
     res = client.post(
         "/api/ai/classify-damage",
+        headers={"Authorization": f"Bearer {cust_token}"},
         files={"file": ("wall_test.png", buf, "image/png")},
     )
     assert res.status_code == 200
     data = res.json()
     assert "suggested_service_category" in data
     assert "structural" in data["disclaimer"].lower()
+    assert data["image_id"] is not None
+    assert data["image_path"].startswith("/api/ai/damage-images/")
+
+    # Stored photo is listed and retrievable
+    gallery = client.get(
+        "/api/ai/damage-images",
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert gallery.status_code == 200
+    assert any(g["id"] == data["image_id"] for g in gallery.json())
+
+    served = client.get(data["image_path"])
+    assert served.status_code == 200
+    assert served.headers["content-type"].startswith("image/")
 
 
 def test_chatbot_grounded_response(client: TestClient):

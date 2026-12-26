@@ -1,8 +1,13 @@
 @import "tailwindcss";
 
 @layer base {
+  html {
+    font-size: 14px;
+  }
   body {
     font-family: "Inter", "Noto Sans Kannada", system-ui, -apple-system, sans-serif;
+    font-size: 13.5px;
+    -webkit-font-smoothing: antialiased;
   }
 }
 

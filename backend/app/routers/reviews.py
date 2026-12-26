@@ -8,13 +8,14 @@ from app.models.bookings import Booking, Review
 from app.models.users import ProviderProfile, User
 from app.schemas.bookings import ReviewCreate, ReviewOut
 from app.services.audit_service import create_notification
+from app.services.websocket_manager import ws_manager
 from app.utils.security import require_customer
 
 router = APIRouter(prefix="/reviews", tags=["Reviews"])
 
 
 @router.post("", response_model=ReviewOut, status_code=status.HTTP_201_CREATED)
-def submit_review(
+async def submit_review(
     payload: ReviewCreate,
     current_user: User = Depends(require_customer),
     db: Session = Depends(get_db),
@@ -61,6 +62,18 @@ def submit_review(
 
     db.commit()
     db.refresh(rev)
+    if prov:
+        await ws_manager.send_to_user(
+            prov.user_id,
+            "review_submitted",
+            {
+                "review_id": rev.id,
+                "booking_id": booking.id,
+                "booking_code": booking.booking_code,
+                "rating": rev.rating,
+                "customer_name": current_user.full_name,
+            },
+        )
     return ReviewOut(
         id=rev.id,
         booking_id=rev.booking_id,

@@ -11,9 +11,10 @@ from app.models.bookings import (
     Booking,
     BookingStatusHistory,
     Payment,
+    Review,
     Transaction,
 )
-from app.models.intelligence import SuspiciousActivity
+from app.models.intelligence import DamageImage, SuspiciousActivity
 from app.models.services import Service, ServiceCategory
 from app.models.users import ProviderProfile, User
 from app.schemas.bookings import (
@@ -52,6 +53,7 @@ def _serialize_booking(b: Booking, db: Session) -> BookingOut:
     svc = db.query(Service).filter(Service.id == b.service_id).first()
     cat = db.query(ServiceCategory).filter(ServiceCategory.id == svc.category_id).first() if svc else None
     pay = db.query(Payment).filter(Payment.booking_id == b.id).first()
+    rev = db.query(Review).filter(Review.booking_id == b.id).first()
     hist = (
         db.query(BookingStatusHistory)
         .filter(BookingStatusHistory.booking_id == b.id)
@@ -80,6 +82,9 @@ def _serialize_booking(b: Booking, db: Session) -> BookingOut:
         final_price=b.final_price,
         cancellation_reason=b.cancellation_reason,
         payment_status=pay.payment_status if pay else "pending",
+        has_review=rev is not None,
+        review_rating=rev.rating if rev else None,
+        review_comment=rev.comment if rev else None,
         created_at=b.created_at,
         status_history=[BookingStatusHistoryOut.model_validate(h) for h in hist],
     )
@@ -89,6 +94,7 @@ def _serialize_booking(b: Booking, db: Session) -> BookingOut:
 async def upload_damage_image(
     file: UploadFile = File(...),
     current_user: User = Depends(require_any_authenticated),
+    db: Session = Depends(get_db),
 ):
     if not file.filename:
         raise HTTPException(status_code=400, detail="Missing image filename")
@@ -104,11 +110,25 @@ async def upload_damage_image(
     fname = f"dmg_{current_user.id}_{uuid.uuid4().hex[:10]}{ext}"
     dest = upload_dir / fname
     dest.write_bytes(content)
+
+    dmg = DamageImage(
+        customer_id=current_user.id,
+        filename=fname,
+        mime_type=file.content_type or "image/jpeg",
+        file_path=f"/uploads/damage/{fname}",
+        image_bytes=content,
+    )
+    db.add(dmg)
+    db.commit()
+    db.refresh(dmg)
+
     return {
+        "image_id": dmg.id,
         "image_path": f"/uploads/damage/{fname}",
+        "db_image_path": f"/api/ai/damage-images/{dmg.id}",
         "filename": fname,
-        "storage_backend": settings.UPLOAD_STORAGE_BACKEND,
-        "persistent": settings.UPLOAD_STORAGE_BACKEND != "local" or not settings.is_production,
+        "storage_backend": "database+disk" if settings.UPLOAD_STORAGE_BACKEND == "local" else settings.UPLOAD_STORAGE_BACKEND,
+        "persistent": True,
     }
 
 
