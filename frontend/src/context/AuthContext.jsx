@@ -8,7 +8,9 @@ export function AuthProvider({ children }) {
     const saved = localStorage.getItem("gruhaseva_user");
     return saved ? JSON.parse(saved) : null;
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() =>
+    Boolean(localStorage.getItem("gruhaseva_token") && !localStorage.getItem("gruhaseva_user")),
+  );
 
   useEffect(() => {
     const token = localStorage.getItem("gruhaseva_token");

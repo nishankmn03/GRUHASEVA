@@ -43,6 +43,7 @@ export default function CustomerDashboard() {
   const [city, setCity] = useState("Bengaluru");
   const [scheduleSuggestion, setScheduleSuggestion] = useState(null);
   const [bookingMsg, setBookingMsg] = useState(null);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   // Bookings, Reviews, Chat, Appliances, Profile
   const [bookings, setBookings] = useState([]);
@@ -70,34 +71,38 @@ export default function CustomerDashboard() {
   const navItems = [{ to: "/customer", label: t("nav.customerWorkspace") }];
 
   const loadAll = useCallback(async () => {
-    const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, dmgRes] =
-      await Promise.allSettled([
-        api.get("/services/categories"),
-        api.get("/services"),
-        api.get("/bookings"),
-        api.get("/customers/profile"),
-        api.get("/customers/appliances"),
-        api.get("/ai/maintenance-prediction"),
-        api.get("/customers/maintenance-records"),
-        api.get("/ai/damage-images"),
-      ]);
-    if (dmgRes.status === "fulfilled") {
-      setDamageImages(dmgRes.value.data || []);
-    }
-    if (catRes.status === "fulfilled") setCategories(catRes.value.data);
-    if (svcRes.status === "fulfilled") setServices(svcRes.value.data);
-    if (bkRes.status === "fulfilled") setBookings(bkRes.value.data);
-    if (profRes.status === "fulfilled") {
-      setProfile(profRes.value.data);
-      if (profRes.value.data?.default_address && !address) {
-        setAddress(profRes.value.data.default_address);
+    try {
+      const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, dmgRes] =
+        await Promise.allSettled([
+          api.get("/services/categories"),
+          api.get("/services"),
+          api.get("/bookings"),
+          api.get("/customers/profile"),
+          api.get("/customers/appliances"),
+          api.get("/ai/maintenance-prediction"),
+          api.get("/customers/maintenance-records"),
+          api.get("/ai/damage-images"),
+        ]);
+      if (dmgRes.status === "fulfilled") {
+        setDamageImages(dmgRes.value.data || []);
       }
-      if (profRes.value.data?.city) setCity(profRes.value.data.city);
+      if (catRes.status === "fulfilled") setCategories(catRes.value.data);
+      if (svcRes.status === "fulfilled") setServices(svcRes.value.data);
+      if (bkRes.status === "fulfilled") setBookings(bkRes.value.data);
+      if (profRes.status === "fulfilled") {
+        setProfile(profRes.value.data);
+        if (profRes.value.data?.default_address) {
+          setAddress((prev) => prev || profRes.value.data.default_address);
+        }
+        if (profRes.value.data?.city) setCity(profRes.value.data.city);
+      }
+      if (appRes.status === "fulfilled") setAppliances(appRes.value.data);
+      if (predRes.status === "fulfilled") setPredictions(predRes.value.data);
+      if (recRes.status === "fulfilled") setRecords(recRes.value.data);
+    } finally {
+      setInitialLoading(false);
     }
-    if (appRes.status === "fulfilled") setAppliances(appRes.value.data);
-    if (predRes.status === "fulfilled") setPredictions(predRes.value.data);
-    if (recRes.status === "fulfilled") setRecords(recRes.value.data);
-  }, [address]);
+  }, []);
 
   useEffect(() => {
     loadAll();
@@ -419,7 +424,9 @@ export default function CustomerDashboard() {
                 </div>
               </div>
 
-              {filteredServices.length === 0 ? (
+              {initialLoading && services.length === 0 ? (
+                <div className="text-xs text-slate-500 py-4 text-center">{t("brand.loading")}</div>
+              ) : filteredServices.length === 0 ? (
                 <div className="text-xs text-slate-500 py-4 text-center">{t("customer.noServices")}</div>
               ) : (
                 <div className="grid sm:grid-cols-2 gap-3">

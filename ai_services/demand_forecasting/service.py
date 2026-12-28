@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 import json
 from pathlib import Path
+import time
 from typing import Optional
 import numpy as np
 import pandas as pd
@@ -17,6 +18,8 @@ from app.models.services import Service, ServiceCategory
 
 ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
 METRICS_PATH = ARTIFACT_DIR / "metrics.json"
+_FORECAST_CACHE: dict[tuple, tuple[float, dict]] = {}
+_FORECAST_TTL_SECONDS = 60.0
 
 
 def _build_daily_series(db: Session, category_slug: Optional[str] = None) -> pd.DataFrame:
@@ -66,6 +69,15 @@ def forecast_demand(
 ) -> dict:
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     daily = _build_daily_series(db, category_slug)
+    cache_key = (
+        category_slug or "all",
+        horizon_days,
+        len(daily),
+        float(daily["y"].sum()) if len(daily) else 0.0,
+    )
+    cached = _FORECAST_CACHE.get(cache_key)
+    if cached and (time.monotonic() - cached[0]) < _FORECAST_TTL_SECONDS:
+        return cached[1]
 
     if len(daily) < 14:
         avg_val = float(daily["y"].mean()) if len(daily) else 1.0
@@ -218,7 +230,7 @@ def forecast_demand(
     }
     METRICS_PATH.write_text(json.dumps(metrics_payload, indent=2), encoding="utf-8")
 
-    return {
+    result = {
         "category": category_slug or "all",
         "horizon_days": horizon_days,
         "model_used": best_name,
@@ -229,3 +241,5 @@ def forecast_demand(
         "forecast_points": forecast_points,
         "metrics": metrics_payload,
     }
+    _FORECAST_CACHE[cache_key] = (time.monotonic(), result)
+    return result

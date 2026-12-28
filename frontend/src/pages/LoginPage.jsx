@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
+import { getApiOrigin } from "../services/api";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 import {
   ArrowRight,
@@ -47,6 +48,13 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    const origin = getApiOrigin();
+    if (origin) {
+      fetch(`${origin}/health`).catch(() => {});
+    }
+  }, []);
 
   const doLogin = async (e) => {
     e.preventDefault();
