@@ -53,6 +53,8 @@ class DamageClassifyResponse(BaseModel):
     category_slug: str
     confidence: float
     requires_manual_selection: bool
+    is_valid_damage_image: bool = True
+    warning: Optional[str] = None
     probabilities: List[Dict[str, Any]]
     disclaimer: str
     model_used: str

@@ -118,6 +118,34 @@ def test_damage_classification_cv(client: TestClient):
     assert served.status_code == 200
     assert served.headers["content-type"].startswith("image/")
 
+    # Customer can delete their stored damage photo cleanly
+    del_res = client.delete(
+        data["image_path"],
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+    assert client.get(data["image_path"]).status_code == 404
+
+
+def test_damage_portrait_rejection(client: TestClient, monkeypatch):
+    from ai_services.damage_classification import service as cv_svc
+
+    cust_token = _login(client, "ananya@gruhaseva.in", "Customer@123")
+    img = Image.new("RGB", (128, 128), color=(210, 170, 145))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+
+    monkeypatch.setattr(cv_svc, "_contains_human_face", lambda _img: True)
+    res = client.post(
+        "/api/ai/classify-damage",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        files={"file": ("selfie.png", buf, "image/png")},
+    )
+    assert res.status_code == 422
+    assert "portrait" in res.json()["detail"].lower()
+
 
 def test_chatbot_grounded_response(client: TestClient):
     cust_token = _login(client, "ananya@gruhaseva.in", "Customer@123")

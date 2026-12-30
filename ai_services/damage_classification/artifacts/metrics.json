@@ -1,7 +1,7 @@
 {
   "module": "damage_classification",
-  "architecture": "OpenCV Feature Extractor + Multi-Layer Perceptron (CPU-lightweight baseline)",
-  "dataset_note": "Synthetic procedural damage texture dataset (400 images across 5 classes); replace with real labelled photos for production transfer learning",
+  "architecture": "OpenCV Feature Extractor + Portrait Guard + Multi-Layer Perceptron",
+  "dataset_note": "Synthetic procedural damage texture dataset (800 images across 5 classes); replace with real labelled photos for production transfer learning",
   "classes": [
     "wall_cracks",
     "water_leakage",
@@ -15,7 +15,7 @@
   "f1_macro": 1.0,
   "confusion_matrix": [
     [
-      20,
+      40,
       0,
       0,
       0,
@@ -23,7 +23,7 @@
     ],
     [
       0,
-      20,
+      40,
       0,
       0,
       0
@@ -31,7 +31,7 @@
     [
       0,
       0,
-      20,
+      40,
       0,
       0
     ],
@@ -39,7 +39,7 @@
       0,
       0,
       0,
-      20,
+      40,
       0
     ],
     [
@@ -47,7 +47,7 @@
       0,
       0,
       0,
-      20
+      40
     ]
   ]
 }

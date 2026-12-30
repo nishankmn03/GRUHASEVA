@@ -145,7 +145,10 @@ async def api_classify_damage(
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    from ai_services.damage_classification.service import classify_damage_image_bytes
+    from ai_services.damage_classification.service import (
+        NonDamageImageError,
+        classify_damage_image_bytes,
+    )
 
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Uploaded file must be an image")
@@ -159,6 +162,8 @@ async def api_classify_damage(
     t0 = time.perf_counter()
     try:
         res = classify_damage_image_bytes(img_bytes)
+    except NonDamageImageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     latency = (time.perf_counter() - t0) * 1000
@@ -241,6 +246,27 @@ def get_stored_damage_image(image_id: int, db: Session = Depends(get_db)):
         media_type=dmg.mime_type,
         headers={"Cache-Control": "public, max-age=86400"},
     )
+
+
+@router.delete("/damage-images/{image_id}")
+def delete_stored_damage_image(
+    image_id: int,
+    current_user: User = Depends(require_any_authenticated),
+    db: Session = Depends(get_db),
+):
+    """Delete a customer-uploaded damage photo from disk and database."""
+    dmg = db.query(DamageImage).filter(DamageImage.id == image_id).first()
+    if not dmg:
+        raise HTTPException(status_code=404, detail="Damage image not found")
+    if current_user.role != "admin" and dmg.customer_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to delete this image")
+
+    disk_file = Path(settings.UPLOAD_DIR) / "damage" / dmg.filename
+    if disk_file.exists():
+        disk_file.unlink(missing_ok=True)
+    db.delete(dmg)
+    db.commit()
+    return {"deleted": True, "id": image_id}
 
 
 @router.post("/chat", response_model=ChatResponse)

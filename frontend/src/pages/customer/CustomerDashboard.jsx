@@ -10,11 +10,12 @@ import {
   Cpu,
   CheckCircle2,
   AlertTriangle,
+  Trash2,
 } from "lucide-react";
 import DashboardLayout from "../../layouts/DashboardLayout";
 import LanguageSwitcher from "../../components/LanguageSwitcher";
 import { useLanguage } from "../../context/LanguageContext";
-import api from "../../services/api";
+import api, { resolveUploadUrl } from "../../services/api";
 import { useWebSocket } from "../../hooks/useWebSocket";
 
 export default function CustomerDashboard() {
@@ -30,8 +31,10 @@ export default function CustomerDashboard() {
   const [nlpResult, setNlpResult] = useState(null);
   const [cvResult, setCvResult] = useState(null);
   const [uploadedDamagePath, setUploadedDamagePath] = useState(null);
+  const [uploadedDamageId, setUploadedDamageId] = useState(null);
   const [damageImages, setDamageImages] = useState([]);
   const [uploadError, setUploadError] = useState("");
+  const [deletingImageId, setDeletingImageId] = useState(null);
 
   // Recommendations & Scheduling
   const [providers, setProviders] = useState([]);
@@ -146,6 +149,7 @@ export default function CustomerDashboard() {
 
   const handleDamageUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     setUploadError("");
     try {
@@ -154,12 +158,35 @@ export default function CustomerDashboard() {
       const cvRes = await api.post("/ai/classify-damage", fd);
       setCvResult(cvRes.data);
       setUploadedDamagePath(cvRes.data.image_path || null);
+      setUploadedDamageId(cvRes.data.image_id || null);
       if (!cvRes.data.requires_manual_selection) {
         setSelectedCategory(cvRes.data.category_slug);
       }
       loadAll();
     } catch (err) {
+      setCvResult(null);
+      setUploadedDamagePath(null);
+      setUploadedDamageId(null);
       setUploadError(err.response?.data?.detail || t("customer.uploadFailed"));
+    }
+  };
+
+  const handleDeleteDamageImage = async (imageId) => {
+    if (!imageId || deletingImageId === imageId) return;
+    setDeletingImageId(imageId);
+    setUploadError("");
+    try {
+      await api.delete(`/ai/damage-images/${imageId}`);
+      setDamageImages((prev) => prev.filter((img) => img.id !== imageId));
+      if (uploadedDamageId === imageId) {
+        setUploadedDamagePath(null);
+        setUploadedDamageId(null);
+        setCvResult(null);
+      }
+    } catch (err) {
+      setUploadError(err.response?.data?.detail || "Unable to delete uploaded image.");
+    } finally {
+      setDeletingImageId(null);
     }
   };
 
@@ -352,20 +379,41 @@ export default function CustomerDashboard() {
                     />
                   </label>
                   {uploadError && (
-                    <div className="mt-2 text-xs text-rose-600 font-medium">{uploadError}</div>
+                    <div className="mt-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                      {uploadError}
+                    </div>
                   )}
                   {uploadedDamagePath && (
-                    <img
-                      src={uploadedDamagePath}
-                      alt="Uploaded damage preview"
-                      className="mt-2 w-44 h-28 object-cover rounded-xl border border-slate-200"
-                    />
+                    <div className="relative inline-block mt-2">
+                      <img
+                        src={resolveUploadUrl(uploadedDamagePath)}
+                        alt="Uploaded damage preview"
+                        className="w-44 h-28 object-cover rounded-xl border border-slate-200"
+                      />
+                      {uploadedDamageId && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDamageImage(uploadedDamageId)}
+                          disabled={deletingImageId === uploadedDamageId}
+                          title="Delete uploaded image"
+                          aria-label="Delete uploaded image"
+                          className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   )}
                   {cvResult && (
                     <div className="mt-2 p-2.5 rounded-lg bg-amber-50 text-xs text-amber-900">
                       <b>{cvResult.predicted_damage}</b> →{" "}
                       {formatCategory(cvResult.category_slug, cvResult.suggested_service_category)} (
                       {(cvResult.confidence * 100).toFixed(1)}%)
+                      {cvResult.warning && (
+                        <div className="text-[11px] font-semibold text-amber-800 mt-1">
+                          {cvResult.warning}
+                        </div>
+                      )}
                       <div className="text-[10px] opacity-80 mt-1">
                         {cvResult.disclaimer}
                       </div>
@@ -379,13 +427,23 @@ export default function CustomerDashboard() {
                     Stored Damage Photos ({damageImages.length})
                   </div>
                   <div className="flex flex-wrap gap-2.5">
-                    {damageImages.slice(0, 6).map((img) => (
-                      <div key={img.id} className="w-24 text-center">
+                    {damageImages.slice(0, 12).map((img) => (
+                      <div key={img.id} className="relative w-24 text-center group">
                         <img
-                          src={img.image_path}
+                          src={resolveUploadUrl(img.image_path)}
                           alt={img.predicted_damage || "Damage"}
                           className="w-24 h-16 object-cover rounded-lg border border-slate-200"
                         />
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDamageImage(img.id)}
+                          disabled={deletingImageId === img.id}
+                          title="Delete photo"
+                          aria-label={`Delete ${img.predicted_damage || "damage"} photo`}
+                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
                         <div className="text-[10px] text-slate-600 truncate mt-1">
                           {img.suggested_category || "Saved"}
                         </div>
