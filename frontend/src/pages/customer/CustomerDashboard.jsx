@@ -70,6 +70,8 @@ export default function CustomerDashboard() {
     rating: 5,
     comment: "",
   });
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState("");
   const [complaints, setComplaints] = useState([]);
   const [complaintForm, setComplaintForm] = useState({
     booking_id: "",
@@ -77,12 +79,6 @@ export default function CustomerDashboard() {
     complaint_text: "",
   });
   const [complaintMsg, setComplaintMsg] = useState(null);
-  const [dedicatedReviewForm, setDedicatedReviewForm] = useState({
-    booking_id: "",
-    rating: 5,
-    comment: "",
-  });
-  const [reviewTabMsg, setReviewTabMsg] = useState(null);
 
   const navItems = [{ to: "/customer", label: t("nav.customerWorkspace") }];
 
@@ -273,14 +269,37 @@ export default function CustomerDashboard() {
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
+    if (!reviewForm.booking_id || submittingReview) return;
+    setSubmittingReview(true);
+    setReviewError("");
     try {
-      await api.post("/reviews", reviewForm);
+      const res = await api.post("/reviews", {
+        booking_id: Number(reviewForm.booking_id),
+        rating: Number(reviewForm.rating),
+        comment: reviewForm.comment.trim(),
+      });
+      setBookings((prev) =>
+        prev.map((bk) =>
+          bk.id === Number(reviewForm.booking_id)
+            ? {
+                ...bk,
+                has_review: true,
+                review_rating: res.data?.rating ?? Number(reviewForm.rating),
+                review_comment: res.data?.comment ?? reviewForm.comment.trim(),
+              }
+            : bk,
+        ),
+      );
       setReviewForm({ booking_id: null, rating: 5, comment: "" });
       setBookingMsg({ key: "customer.reviewSaved" });
       loadAll();
     } catch (err) {
       const detail = err.response?.data?.detail;
-      setBookingMsg(detail ? { raw: detail } : { key: "customer.bookingFailed" });
+      const msg = detail || t("customer.bookingFailed");
+      setReviewError(msg);
+      setBookingMsg({ raw: msg });
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -296,25 +315,6 @@ export default function CustomerDashboard() {
     });
     setApplianceMsg({ key: "customer.applianceAdded" });
     loadAll();
-  };
-
-  const handleSubmitDedicatedReview = async (e) => {
-    e.preventDefault();
-    if (!dedicatedReviewForm.booking_id) return;
-    setReviewTabMsg(null);
-    try {
-      await api.post("/reviews", {
-        booking_id: Number(dedicatedReviewForm.booking_id),
-        rating: Number(dedicatedReviewForm.rating),
-        comment: dedicatedReviewForm.comment,
-      });
-      setDedicatedReviewForm({ booking_id: "", rating: 5, comment: "" });
-      setReviewTabMsg({ key: "customer.reviewSaved" });
-      loadAll();
-    } catch (err) {
-      const detail = err.response?.data?.detail;
-      setReviewTabMsg(detail ? { raw: detail } : { key: "customer.bookingFailed" });
-    }
   };
 
   const handleSubmitComplaint = async (e) => {
@@ -358,10 +358,6 @@ export default function CustomerDashboard() {
   });
 
   const dateLocale = language === "kn" ? "kn-IN" : "en-IN";
-  const reviewableBookings = bookings.filter(
-    (b) => ["completed", "in_progress", "confirmed"].includes(b.status) && b.provider_id && !b.has_review,
-  );
-  const reviewedBookings = bookings.filter((b) => b.has_review);
 
   return (
     <DashboardLayout title={t("customer.portalTitle")} navItems={navItems}>
@@ -369,7 +365,6 @@ export default function CustomerDashboard() {
         {[
           ["discover", t("customer.tabDiscover")],
           ["bookings", t("customer.tabBookings", { count: bookings.length })],
-          ["reviews", `Submit Review (${reviewableBookings.length})`],
           ["complaints", `Complaints (${complaints.length})`],
           ["maintenance", t("customer.tabMaintenance")],
           ["profile", t("customer.tabProfile")],
@@ -845,190 +840,90 @@ export default function CustomerDashboard() {
                     b.provider_id &&
                     !b.has_review && (
                       <button
-                        onClick={() =>
+                        type="button"
+                        onClick={() => {
+                          setReviewError("");
                           setReviewForm({
                             booking_id: b.id,
                             rating: 5,
                             comment: "",
-                          })
-                        }
-                        className="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-semibold cursor-pointer"
+                          });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold cursor-pointer"
                       >
                         {t("customer.submitReview")}
                       </button>
                     )}
                   {b.has_review && (
-                    <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold">
-                      ★ {b.review_rating}/5
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold">
+                        ★ {b.review_rating}/5
+                      </span>
+                      {b.review_comment && (
+                        <span className="text-xs text-slate-600 italic">
+                          “{b.review_comment}”
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
 
                 {reviewForm.booking_id === b.id && (
                   <form
                     onSubmit={handleSubmitReview}
-                    className="mt-3 p-3 rounded-xl bg-slate-50 flex flex-wrap gap-2 items-center"
+                    className="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
                   >
-                    <select
-                      value={reviewForm.rating}
-                      onChange={(e) =>
-                        setReviewForm({
-                          ...reviewForm,
-                          rating: Number(e.target.value),
-                        })
-                      }
-                      className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
-                    >
-                      {[5, 4, 3, 2, 1].map((r) => (
-                        <option key={r} value={r}>
-                          {t("common.stars", { count: r })}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      placeholder={t("customer.reviewPlaceholder")}
-                      value={reviewForm.comment}
-                      onChange={(e) =>
-                        setReviewForm({ ...reviewForm, comment: e.target.value })
-                      }
-                      className="flex-1 rounded-lg border border-slate-300 px-3 py-1 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      {t("common.post")}
-                    </button>
+                    <div className="flex flex-wrap gap-2 items-center">
+                      <select
+                        value={reviewForm.rating}
+                        onChange={(e) =>
+                          setReviewForm({
+                            ...reviewForm,
+                            rating: Number(e.target.value),
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      >
+                        {[5, 4, 3, 2, 1].map((r) => (
+                          <option key={r} value={r}>
+                            {t("common.stars", { count: r })}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        placeholder={t("customer.reviewPlaceholder")}
+                        value={reviewForm.comment}
+                        onChange={(e) =>
+                          setReviewForm({ ...reviewForm, comment: e.target.value })
+                        }
+                        className="flex-1 min-w-[180px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={submittingReview}
+                        className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {submittingReview ? "Posting..." : t("common.post")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReviewError("");
+                          setReviewForm({ booking_id: null, rating: 5, comment: "" });
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-semibold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    {reviewError && (
+                      <div className="text-xs text-rose-700 font-medium">{reviewError}</div>
+                    )}
                   </form>
                 )}
               </div>
             ))
           )}
-        </div>
-      )}
-
-      {tab === "reviews" && (
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-2xl border border-slate-200 p-5">
-            <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
-              <Star className="w-4 h-4 text-amber-500" /> Submit Review & Rating for Provider
-            </h2>
-            {reviewableBookings.length === 0 ? (
-              <div className="text-xs text-slate-500 py-4 space-y-2">
-                <p>No pending bookings awaiting your review right now.</p>
-                <button
-                  type="button"
-                  onClick={() => setTab("discover")}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
-                >
-                  Book a Service Provider
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmitDedicatedReview} className="space-y-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Select Booking / Provider Work
-                  </label>
-                  <select
-                    required
-                    value={dedicatedReviewForm.booking_id}
-                    onChange={(e) =>
-                      setDedicatedReviewForm({
-                        ...dedicatedReviewForm,
-                        booking_id: e.target.value,
-                      })
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                  >
-                    <option value="">Choose a provider job...</option>
-                    {reviewableBookings.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.booking_code} · {b.service_name} — {b.provider_name} ({formatStatus(b.status)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Rating
-                  </label>
-                  <select
-                    value={dedicatedReviewForm.rating}
-                    onChange={(e) =>
-                      setDedicatedReviewForm({
-                        ...dedicatedReviewForm,
-                        rating: Number(e.target.value),
-                      })
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                  >
-                    {[5, 4, 3, 2, 1].map((r) => (
-                      <option key={r} value={r}>
-                        {t("common.stars", { count: r })}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Review Feedback
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={dedicatedReviewForm.comment}
-                    onChange={(e) =>
-                      setDedicatedReviewForm({
-                        ...dedicatedReviewForm,
-                        comment: e.target.value,
-                      })
-                    }
-                    placeholder={t("customer.reviewPlaceholder")}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer"
-                >
-                  {t("customer.submitReview")}
-                </button>
-              </form>
-            )}
-            {reviewTabMsg && (
-              <div className="mt-3 text-xs font-semibold text-emerald-700 bg-emerald-50 p-2.5 rounded-lg">
-                {renderMsg(reviewTabMsg)}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200 p-5">
-            <h3 className="font-bold text-slate-900 mb-3">
-              My Submitted Reviews ({reviewedBookings.length})
-            </h3>
-            {reviewedBookings.length === 0 ? (
-              <div className="text-xs text-slate-500 py-4">No reviews submitted yet.</div>
-            ) : (
-              <div className="space-y-2.5 max-h-96 overflow-y-auto">
-                {reviewedBookings.map((b) => (
-                  <div key={b.id} className="p-3 rounded-xl border border-slate-200 text-xs">
-                    <div className="flex justify-between items-center">
-                      <b>{b.service_name}</b>
-                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold">
-                        ★ {b.review_rating}/5
-                      </span>
-                    </div>
-                    <div className="text-slate-500 mt-0.5">
-                      {b.booking_code} · Provider: {b.provider_name}
-                    </div>
-                    {b.review_comment && (
-                      <div className="text-slate-700 mt-1">{b.review_comment}</div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       )}
 
