@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.models.bookings import Booking
 from app.models.communication import Complaint, Conversation, Message, Notification
+from app.models.services import Service
 from app.models.users import ProviderProfile, User
 from app.schemas.communication import (
     ComplaintCreate,
@@ -235,17 +236,42 @@ async def file_complaint(
     from ai_services.complaint_classifier.service import classify_complaint_text
 
     booking_code = None
+    service_name = (payload.service_name or "").strip() or None
+    counterparty_name = (payload.counterparty_name or "").strip() or None
     if payload.booking_id is not None:
         bk = db.query(Booking).filter(Booking.id == payload.booking_id).first()
         if not bk:
             raise HTTPException(status_code=404, detail="Referenced booking not found")
         booking_code = bk.booking_code
+        svc = db.query(Service).filter(Service.id == bk.service_id).first()
+        if svc and not service_name:
+            service_name = svc.name
+        if not counterparty_name:
+            if current_user.role == "customer" and bk.provider_id:
+                prov = db.query(ProviderProfile).filter(ProviderProfile.id == bk.provider_id).first()
+                prov_user = db.query(User).filter(User.id == prov.user_id).first() if prov else None
+                counterparty_name = prov_user.full_name if prov_user else None
+            elif current_user.role == "provider":
+                cust_user = db.query(User).filter(User.id == bk.customer_id).first()
+                counterparty_name = cust_user.full_name if cust_user else None
 
-    pred = classify_complaint_text(payload.complaint_text)
+    raw_text = payload.complaint_text.strip()
+    if payload.booking_id is None and (service_name or counterparty_name):
+        meta_parts = []
+        if service_name:
+            meta_parts.append(f"Service: {service_name}")
+        if counterparty_name:
+            label = "Provider" if current_user.role == "customer" else "Customer"
+            meta_parts.append(f"{label}: {counterparty_name}")
+        prefix = f"[{' | '.join(meta_parts)}] "
+        if not raw_text.startswith("["):
+            raw_text = f"{prefix}{raw_text}"
+
+    pred = classify_complaint_text(raw_text)
     comp = Complaint(
         customer_id=current_user.id,
         booking_id=payload.booking_id,
-        complaint_text=payload.complaint_text.strip(),
+        complaint_text=raw_text,
         predicted_category=pred.get("predicted_category"),
         confidence_score=pred.get("confidence"),
         selected_category=payload.selected_category or pred.get("predicted_category"),
@@ -287,6 +313,8 @@ async def file_complaint(
         submitter_role=current_user.role,
         booking_id=comp.booking_id,
         booking_code=booking_code,
+        service_name=service_name,
+        counterparty_name=counterparty_name,
         complaint_text=comp.complaint_text,
         predicted_category=comp.predicted_category,
         confidence_score=comp.confidence_score,
@@ -308,18 +336,48 @@ def list_my_complaints(
     rows = q.order_by(Complaint.created_at.desc()).all()
     if not rows:
         return []
-    user_ids = {c.customer_id for c in rows}
     bk_ids = {c.booking_id for c in rows if c.booking_id}
-    user_map = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()}
     bk_map = (
         {b.id: b for b in db.query(Booking).filter(Booking.id.in_(bk_ids)).all()}
         if bk_ids
         else {}
     )
+    svc_ids = {b.service_id for b in bk_map.values() if b.service_id}
+    svc_map = (
+        {s.id: s for s in db.query(Service).filter(Service.id.in_(svc_ids)).all()}
+        if svc_ids
+        else {}
+    )
+    prov_ids = {b.provider_id for b in bk_map.values() if b.provider_id}
+    prov_map = (
+        {p.id: p for p in db.query(ProviderProfile).filter(ProviderProfile.id.in_(prov_ids)).all()}
+        if prov_ids
+        else {}
+    )
+    user_ids = (
+        {c.customer_id for c in rows}
+        | {b.customer_id for b in bk_map.values() if b.customer_id}
+        | {p.user_id for p in prov_map.values() if p.user_id}
+    )
+    user_map = (
+        {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()}
+        if user_ids
+        else {}
+    )
+
     out = []
     for c in rows:
         u = user_map.get(c.customer_id)
         b = bk_map.get(c.booking_id) if c.booking_id else None
+        svc = svc_map.get(b.service_id) if b else None
+        counterparty = None
+        if b:
+            if u and u.role == "customer" and b.provider_id and b.provider_id in prov_map:
+                pu = user_map.get(prov_map[b.provider_id].user_id)
+                counterparty = pu.full_name if pu else None
+            elif u and u.role == "provider":
+                cu = user_map.get(b.customer_id)
+                counterparty = cu.full_name if cu else None
         out.append(
             ComplaintOut(
                 id=c.id,
@@ -329,6 +387,8 @@ def list_my_complaints(
                 submitter_role=u.role if u else None,
                 booking_id=c.booking_id,
                 booking_code=b.booking_code if b else None,
+                service_name=svc.name if svc else None,
+                counterparty_name=counterparty,
                 complaint_text=c.complaint_text,
                 predicted_category=c.predicted_category,
                 confidence_score=c.confidence_score,

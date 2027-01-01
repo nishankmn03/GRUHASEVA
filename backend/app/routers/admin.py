@@ -316,34 +316,70 @@ def admin_list_complaints(_admin: User = Depends(require_admin), db: Session = D
     rows = db.query(Complaint).order_by(Complaint.created_at.desc()).all()
     if not rows:
         return []
-    user_ids = {c.customer_id for c in rows}
     bk_ids = {c.booking_id for c in rows if c.booking_id}
-    user_map = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()}
     bk_map = (
         {b.id: b for b in db.query(Booking).filter(Booking.id.in_(bk_ids)).all()}
         if bk_ids
         else {}
     )
-    return [
-        {
-            "id": c.id,
-            "customer_id": c.customer_id,
-            "submitter_name": user_map[c.customer_id].full_name if c.customer_id in user_map else None,
-            "submitter_email": user_map[c.customer_id].email if c.customer_id in user_map else None,
-            "submitter_role": user_map[c.customer_id].role if c.customer_id in user_map else None,
-            "booking_id": c.booking_id,
-            "booking_code": bk_map[c.booking_id].booking_code if c.booking_id in bk_map else None,
-            "complaint_text": c.complaint_text,
-            "predicted_category": c.predicted_category,
-            "confidence_score": c.confidence_score,
-            "selected_category": c.selected_category,
-            "severity": c.severity,
-            "status": c.status,
-            "admin_resolution_notes": c.admin_resolution_notes,
-            "created_at": c.created_at,
-        }
-        for c in rows
-    ]
+    svc_ids = {b.service_id for b in bk_map.values() if b.service_id}
+    svc_map = (
+        {s.id: s for s in db.query(Service).filter(Service.id.in_(svc_ids)).all()}
+        if svc_ids
+        else {}
+    )
+    prov_ids = {b.provider_id for b in bk_map.values() if b.provider_id}
+    prov_map = (
+        {p.id: p for p in db.query(ProviderProfile).filter(ProviderProfile.id.in_(prov_ids)).all()}
+        if prov_ids
+        else {}
+    )
+    user_ids = (
+        {c.customer_id for c in rows}
+        | {b.customer_id for b in bk_map.values() if b.customer_id}
+        | {p.user_id for p in prov_map.values() if p.user_id}
+    )
+    user_map = (
+        {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()}
+        if user_ids
+        else {}
+    )
+
+    out = []
+    for c in rows:
+        u = user_map.get(c.customer_id)
+        b = bk_map.get(c.booking_id) if c.booking_id else None
+        svc = svc_map.get(b.service_id) if b else None
+        counterparty = None
+        if b:
+            if u and u.role == "customer" and b.provider_id and b.provider_id in prov_map:
+                pu = user_map.get(prov_map[b.provider_id].user_id)
+                counterparty = pu.full_name if pu else None
+            elif u and u.role == "provider":
+                cu = user_map.get(b.customer_id)
+                counterparty = cu.full_name if cu else None
+        out.append(
+            {
+                "id": c.id,
+                "customer_id": c.customer_id,
+                "submitter_name": u.full_name if u else None,
+                "submitter_email": u.email if u else None,
+                "submitter_role": u.role if u else None,
+                "booking_id": c.booking_id,
+                "booking_code": b.booking_code if b else None,
+                "service_name": svc.name if svc else None,
+                "counterparty_name": counterparty,
+                "complaint_text": c.complaint_text,
+                "predicted_category": c.predicted_category,
+                "confidence_score": c.confidence_score,
+                "selected_category": c.selected_category,
+                "severity": c.severity,
+                "status": c.status,
+                "admin_resolution_notes": c.admin_resolution_notes,
+                "created_at": c.created_at,
+            }
+        )
+    return out
 
 
 @router.put("/complaints/{complaint_id}")

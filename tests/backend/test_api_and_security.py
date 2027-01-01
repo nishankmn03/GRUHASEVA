@@ -327,7 +327,7 @@ def test_provider_rejection_autocancels_and_notifies_customer(client: TestClient
     assert rej.status_code == 200
     data = rej.json()
     assert data["status"] == "cancelled"
-    assert "automatically cancelled" in (data["cancellation_reason"] or "").lower()
+    assert "rejected by service provider" in (data["cancellation_reason"] or "").lower()
     hist_statuses = [h["to_status"] for h in data["status_history"]]
     assert "rejected" in hist_statuses and "cancelled" in hist_statuses
 
@@ -336,7 +336,7 @@ def test_provider_rejection_autocancels_and_notifies_customer(client: TestClient
         headers={"Authorization": f"Bearer {cust_token}"},
     ).json()
     assert any(
-        bcode in n["title"] and "Rejected" in n["title"] and "Cancelled" in n["title"]
+        bcode in n["title"] and "Rejected" in n["title"] and "rejected by service provider" in n["message"].lower()
         for n in cust_notifs
     )
 

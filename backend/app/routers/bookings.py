@@ -417,8 +417,11 @@ async def update_booking_status(
     prov_user_id = prov.user_id if prov else (current_user.id if current_user.role == "provider" else None)
 
     if payload.status == "rejected":
-        reject_reason = (payload.notes or "").strip() or "Rejected by service provider"
-        auto_cancel_reason = f"Automatically cancelled after provider rejection ({reject_reason})"
+        reject_note = (payload.notes or "").strip()
+        if reject_note and "rejected by service provider" not in reject_note.lower():
+            auto_cancel_reason = f"Rejected by service provider ({reject_note})"
+        else:
+            auto_cancel_reason = "Rejected by service provider"
         booking.status = "cancelled"
         booking.cancellation_reason = auto_cancel_reason
         db.add(
@@ -427,7 +430,7 @@ async def update_booking_status(
                 from_status=prev,
                 to_status="rejected",
                 changed_by_user_id=current_user.id,
-                notes=reject_reason,
+                notes=reject_note or "Rejected by service provider",
             )
         )
         db.add(
@@ -436,17 +439,16 @@ async def update_booking_status(
                 from_status="rejected",
                 to_status="cancelled",
                 changed_by_user_id=current_user.id,
-                notes=auto_cancel_reason,
+                notes="Rejected by service provider",
             )
         )
         create_notification(
             db,
             user_id=booking.customer_id,
-            title=f"Booking {booking.booking_code} Rejected & Cancelled",
+            title=f"Booking {booking.booking_code} Rejected",
             message=(
-                f"Your {svc_name} booking ({booking.booking_code}) was rejected by the service provider "
-                f"and automatically cancelled. Please select another verified provider. "
-                f"Location: {booking.service_address}, {booking.city} | Map: {map_url}"
+                f"Rejected by service provider ({svc_name} - {booking.booking_code}). "
+                f"Booking cancelled. Location: {booking.service_address}, {booking.city} | Map: {map_url}"
             ),
             notification_type="booking",
             reference_id=booking.id,
@@ -455,11 +457,8 @@ async def update_booking_status(
             create_notification(
                 db,
                 user_id=prov_user_id,
-                title=f"Job Rejected & Cancelled: {booking.booking_code}",
-                message=(
-                    f"You rejected {svc_name} ({booking.booking_code}) for {cust_label}; "
-                    f"the booking has been automatically cancelled."
-                ),
+                title=f"Rejected: {booking.booking_code}",
+                message=f"Rejected by service provider ({svc_name} - {booking.booking_code}) for {cust_label}; booking cancelled.",
                 notification_type="booking",
                 reference_id=booking.id,
             )

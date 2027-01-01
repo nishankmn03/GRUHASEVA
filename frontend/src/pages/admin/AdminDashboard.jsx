@@ -375,6 +375,10 @@ export default function AdminDashboard() {
                           <div className="text-slate-500 mt-0.5">
                             Category: {c.predicted_category || "General"} · Severity:{" "}
                             <b className="uppercase">{c.severity}</b>
+                            {c.service_name ? ` · Service: ${c.service_name}` : ""}
+                            {c.counterparty_name
+                              ? ` · ${c.submitter_role === "customer" ? "Provider" : "Customer"}: ${c.counterparty_name}`
+                              : ""}
                           </div>
                         </div>
                         <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold uppercase text-[10px]">

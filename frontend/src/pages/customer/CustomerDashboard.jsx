@@ -75,6 +75,8 @@ export default function CustomerDashboard() {
   const [complaints, setComplaints] = useState([]);
   const [complaintForm, setComplaintForm] = useState({
     booking_id: "",
+    service_name: "",
+    counterparty_name: "",
     severity: "medium",
     complaint_text: "",
   });
@@ -320,13 +322,32 @@ export default function CustomerDashboard() {
   const handleSubmitComplaint = async (e) => {
     e.preventDefault();
     setComplaintMsg(null);
+    const chosenBooking = bookings.find(
+      (b) => String(b.id) === String(complaintForm.booking_id),
+    );
+    const serviceName = chosenBooking?.service_name || complaintForm.service_name;
+    const providerName = chosenBooking?.provider_name || complaintForm.counterparty_name;
+    if (!serviceName || !providerName) {
+      setComplaintMsg({
+        raw: "Please select a booking (or enter both Service Name and Provider Name) to register a complaint.",
+      });
+      return;
+    }
     try {
       await api.post("/complaints", {
         booking_id: complaintForm.booking_id ? Number(complaintForm.booking_id) : null,
+        service_name: serviceName,
+        counterparty_name: providerName,
         severity: complaintForm.severity,
         complaint_text: complaintForm.complaint_text,
       });
-      setComplaintForm({ booking_id: "", severity: "medium", complaint_text: "" });
+      setComplaintForm({
+        booking_id: "",
+        service_name: "",
+        counterparty_name: "",
+        severity: "medium",
+        complaint_text: "",
+      });
       setComplaintMsg({ raw: "Complaint registered and sent to administrator." });
       window.dispatchEvent(new CustomEvent("gruhaseva:refresh-notifications"));
       loadAll();
@@ -936,23 +957,79 @@ export default function CustomerDashboard() {
             <form onSubmit={handleSubmitComplaint} className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Related Booking (Optional)
+                  Select Booking (Service &amp; Provider Name)
                 </label>
                 <select
                   value={complaintForm.booking_id}
-                  onChange={(e) =>
-                    setComplaintForm({ ...complaintForm, booking_id: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const bid = e.target.value;
+                    const bk = bookings.find((b) => String(b.id) === bid);
+                    setComplaintForm({
+                      ...complaintForm,
+                      booking_id: bid,
+                      service_name: bk?.service_name || "",
+                      counterparty_name: bk?.provider_name || "",
+                    });
+                  }}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 >
-                  <option value="">General platform / service issue</option>
+                  <option value="">Other — Choose Service &amp; Provider Name below</option>
                   {bookings.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.booking_code} · {b.service_name} ({formatStatus(b.status)})
+                      {b.booking_code} · {b.service_name} — Provider: {b.provider_name || t("customer.pendingAssignment")} ({formatStatus(b.status)})
                     </option>
                   ))}
                 </select>
               </div>
+              {!complaintForm.booking_id ? (
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Service Name *
+                    </label>
+                    <select
+                      required
+                      value={complaintForm.service_name}
+                      onChange={(e) =>
+                        setComplaintForm({ ...complaintForm, service_name: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    >
+                      <option value="">Select service...</option>
+                      {services.map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Provider Name *
+                    </label>
+                    <select
+                      required
+                      value={complaintForm.counterparty_name}
+                      onChange={(e) =>
+                        setComplaintForm({ ...complaintForm, counterparty_name: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    >
+                      <option value="">Select provider...</option>
+                      {providers.map((p) => (
+                        <option key={p.provider_id} value={p.provider_name}>
+                          {p.provider_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
+                  Service: <b>{complaintForm.service_name}</b> · Provider:{" "}
+                  <b>{complaintForm.counterparty_name || t("customer.pendingAssignment")}</b>
+                </div>
+              )}
               <div>
                 <label className="text-xs font-semibold text-slate-700 block mb-1">
                   Severity
@@ -1024,6 +1101,13 @@ export default function CustomerDashboard() {
                         </span>
                       </div>
                     </div>
+                    {(c.service_name || c.counterparty_name) && (
+                      <div className="text-[11px] font-semibold text-emerald-700 mt-1">
+                        {c.service_name ? `Service: ${c.service_name}` : ""}
+                        {c.service_name && c.counterparty_name ? " · " : ""}
+                        {c.counterparty_name ? `Provider: ${c.counterparty_name}` : ""}
+                      </div>
+                    )}
                     <div className="text-slate-600 mt-1.5">{c.complaint_text}</div>
                     {c.admin_resolution_notes && (
                       <div className="mt-2 p-2 rounded-lg bg-emerald-50 text-emerald-800 font-semibold">

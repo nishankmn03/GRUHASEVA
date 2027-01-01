@@ -40,6 +40,8 @@ class MessageOut(BaseModel):
 
 class ComplaintCreate(BaseModel):
     booking_id: Optional[int] = None
+    service_name: Optional[str] = Field(default=None, max_length=150)
+    counterparty_name: Optional[str] = Field(default=None, max_length=150)
     complaint_text: str = Field(min_length=5, max_length=2000)
     selected_category: Optional[str] = None
     severity: str = Field(default="medium", pattern="^(low|medium|high|critical)$")
@@ -53,6 +55,8 @@ class ComplaintOut(BaseModel):
     submitter_role: Optional[str] = None
     booking_id: Optional[int] = None
     booking_code: Optional[str] = None
+    service_name: Optional[str] = None
+    counterparty_name: Optional[str] = None
     complaint_text: str
     predicted_category: Optional[str] = None
     confidence_score: Optional[float] = None
