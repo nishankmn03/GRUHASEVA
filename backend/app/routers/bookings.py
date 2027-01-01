@@ -398,20 +398,14 @@ async def update_booking_status(
         )
 
     prev = booking.status
-    booking.status = payload.status
-    if payload.final_price is not None:
-        booking.final_price = payload.final_price
-    elif payload.status == "completed" and booking.final_price is None:
-        booking.final_price = booking.quoted_price
+    svc = db.query(Service).filter(Service.id == booking.service_id).first()
+    svc_name = svc.name if svc else "Service"
 
     prov = (
         db.query(ProviderProfile).filter(ProviderProfile.id == booking.provider_id).first()
         if booking.provider_id
         else None
     )
-    if payload.status == "completed" and prov:
-        prov.completed_jobs += 1
-
     loc = (
         db.query(Location).filter(Location.id == booking.location_id).first()
         if booking.location_id
@@ -420,40 +414,97 @@ async def update_booking_status(
     map_url = _build_location_map_url(booking.service_address, booking.city, loc)
     cust = db.query(User).filter(User.id == booking.customer_id).first()
     cust_label = cust.full_name if cust else "Customer"
-
-    db.add(
-        BookingStatusHistory(
-            booking_id=booking.id,
-            from_status=prev,
-            to_status=payload.status,
-            changed_by_user_id=current_user.id,
-            notes=payload.notes or f"Status updated to {payload.status}",
-        )
-    )
-    create_notification(
-        db,
-        user_id=booking.customer_id,
-        title=f"Booking {booking.booking_code} Updated",
-        message=(
-            f"Your booking status changed from {prev} to {payload.status}. "
-            f"Location: {booking.service_address}, {booking.city} | Map: {map_url}"
-        ),
-        notification_type="booking",
-        reference_id=booking.id,
-    )
     prov_user_id = prov.user_id if prov else (current_user.id if current_user.role == "provider" else None)
-    if payload.status == "confirmed" and prov_user_id:
+
+    if payload.status == "rejected":
+        reject_reason = (payload.notes or "").strip() or "Rejected by service provider"
+        auto_cancel_reason = f"Automatically cancelled after provider rejection ({reject_reason})"
+        booking.status = "cancelled"
+        booking.cancellation_reason = auto_cancel_reason
+        db.add(
+            BookingStatusHistory(
+                booking_id=booking.id,
+                from_status=prev,
+                to_status="rejected",
+                changed_by_user_id=current_user.id,
+                notes=reject_reason,
+            )
+        )
+        db.add(
+            BookingStatusHistory(
+                booking_id=booking.id,
+                from_status="rejected",
+                to_status="cancelled",
+                changed_by_user_id=current_user.id,
+                notes=auto_cancel_reason,
+            )
+        )
         create_notification(
             db,
-            user_id=prov_user_id,
-            title=f"Job Accepted: {booking.booking_code}",
+            user_id=booking.customer_id,
+            title=f"Booking {booking.booking_code} Rejected & Cancelled",
             message=(
-                f"Customer: {cust_label} | Location: {booking.service_address}, {booking.city} | "
-                f"Map: {map_url}"
+                f"Your {svc_name} booking ({booking.booking_code}) was rejected by the service provider "
+                f"and automatically cancelled. Please select another verified provider. "
+                f"Location: {booking.service_address}, {booking.city} | Map: {map_url}"
             ),
             notification_type="booking",
             reference_id=booking.id,
         )
+        if prov_user_id:
+            create_notification(
+                db,
+                user_id=prov_user_id,
+                title=f"Job Rejected & Cancelled: {booking.booking_code}",
+                message=(
+                    f"You rejected {svc_name} ({booking.booking_code}) for {cust_label}; "
+                    f"the booking has been automatically cancelled."
+                ),
+                notification_type="booking",
+                reference_id=booking.id,
+            )
+    else:
+        booking.status = payload.status
+        if payload.final_price is not None:
+            booking.final_price = payload.final_price
+        elif payload.status == "completed" and booking.final_price is None:
+            booking.final_price = booking.quoted_price
+
+        if payload.status == "completed" and prov:
+            prov.completed_jobs += 1
+
+        db.add(
+            BookingStatusHistory(
+                booking_id=booking.id,
+                from_status=prev,
+                to_status=payload.status,
+                changed_by_user_id=current_user.id,
+                notes=payload.notes or f"Status updated to {payload.status}",
+            )
+        )
+        create_notification(
+            db,
+            user_id=booking.customer_id,
+            title=f"Booking {booking.booking_code} Updated",
+            message=(
+                f"Your booking status changed from {prev} to {payload.status}. "
+                f"Location: {booking.service_address}, {booking.city} | Map: {map_url}"
+            ),
+            notification_type="booking",
+            reference_id=booking.id,
+        )
+        if payload.status == "confirmed" and prov_user_id:
+            create_notification(
+                db,
+                user_id=prov_user_id,
+                title=f"Job Accepted: {booking.booking_code}",
+                message=(
+                    f"Customer: {cust_label} | Location: {booking.service_address}, {booking.city} | "
+                    f"Map: {map_url}"
+                ),
+                notification_type="booking",
+                reference_id=booking.id,
+            )
 
     record_audit_log(
         db,
@@ -461,7 +512,7 @@ async def update_booking_status(
         "BOOKING_STATUS_UPDATED",
         "booking",
         str(booking.id),
-        metadata={"from": prev, "to": payload.status},
+        metadata={"from": prev, "requested": payload.status, "to": booking.status},
     )
     db.commit()
     db.refresh(booking)

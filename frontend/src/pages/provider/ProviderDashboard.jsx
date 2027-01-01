@@ -8,6 +8,7 @@ import {
   Globe,
   MapPin,
   ExternalLink,
+  AlertTriangle,
 } from "lucide-react";
 import DashboardLayout from "../../layouts/DashboardLayout";
 import LanguageSwitcher from "../../components/LanguageSwitcher";
@@ -30,21 +31,31 @@ export default function ProviderDashboard() {
     document_number_masked: "XXXX-XXXX-1234",
   });
   const [statusMsg, setStatusMsg] = useState(null);
+  const [tab, setTab] = useState("workspace");
+  const [complaints, setComplaints] = useState([]);
+  const [complaintForm, setComplaintForm] = useState({
+    booking_id: "",
+    severity: "medium",
+    complaint_text: "",
+  });
+  const [complaintMsg, setComplaintMsg] = useState(null);
 
   const navItems = [{ to: "/provider", label: t("nav.providerDashboard") }];
   const dateLocale = language === "kn" ? "kn-IN" : "en-IN";
 
   const loadData = useCallback(async () => {
-    const [dashRes, bkRes, availRes, svcRes] = await Promise.allSettled([
+    const [dashRes, bkRes, availRes, svcRes, compRes] = await Promise.allSettled([
       api.get("/providers/me/dashboard"),
       api.get("/bookings"),
       api.get("/providers/availability"),
       api.get("/services"),
+      api.get("/complaints"),
     ]);
     if (dashRes.status === "fulfilled") setDashboard(dashRes.value.data);
     if (bkRes.status === "fulfilled") setBookings(bkRes.value.data);
     if (availRes.status === "fulfilled") setAvailability(availRes.value.data);
     if (svcRes.status === "fulfilled") setServices(svcRes.value.data);
+    if (compRes.status === "fulfilled") setComplaints(compRes.value.data || []);
   }, []);
 
   useEffect(() => {
@@ -54,13 +65,36 @@ export default function ProviderDashboard() {
   useWebSocket(
     useCallback(
       (evt) => {
-        if (evt?.type === "booking_created" || evt?.type === "review_submitted") {
+        if (
+          evt?.type === "booking_created" ||
+          evt?.type === "review_submitted" ||
+          evt?.type === "complaint_updated" ||
+          evt?.type === "booking_status_updated"
+        ) {
           loadData();
         }
       },
       [loadData],
     ),
   );
+
+  const handleSubmitComplaint = async (e) => {
+    e.preventDefault();
+    setComplaintMsg(null);
+    try {
+      await api.post("/complaints", {
+        booking_id: complaintForm.booking_id ? Number(complaintForm.booking_id) : null,
+        severity: complaintForm.severity,
+        complaint_text: complaintForm.complaint_text,
+      });
+      setComplaintForm({ booking_id: "", severity: "medium", complaint_text: "" });
+      setComplaintMsg("Complaint registered and sent to administrator.");
+      window.dispatchEvent(new CustomEvent("gruhaseva:refresh-notifications"));
+      loadData();
+    } catch (err) {
+      setComplaintMsg(err.response?.data?.detail || "Unable to submit complaint.");
+    }
+  };
 
   const updateBookingStatus = async (bookingId, status) => {
     try {
@@ -182,6 +216,135 @@ export default function ProviderDashboard() {
         </div>
       )}
 
+      <div className="flex flex-wrap gap-2 mb-6">
+        {[
+          ["workspace", `Bookings & Services (${bookings.length})`],
+          ["complaints", `Register Complaint (${complaints.length})`],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+              tab === key
+                ? "bg-emerald-600 text-white"
+                : "bg-white text-slate-700 border border-slate-200"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "complaints" ? (
+        <div className="grid lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 h-fit">
+            <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
+              <AlertTriangle className="w-4 h-4 text-rose-600" /> Provider Complaint Board
+            </h2>
+            <form onSubmit={handleSubmitComplaint} className="space-y-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Related Booking (Optional)
+                </label>
+                <select
+                  value={complaintForm.booking_id}
+                  onChange={(e) =>
+                    setComplaintForm({ ...complaintForm, booking_id: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="">General platform / customer issue</option>
+                  {bookings.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.booking_code} · {b.service_name} ({b.customer_name})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Severity
+                </label>
+                <select
+                  value={complaintForm.severity}
+                  onChange={(e) =>
+                    setComplaintForm({ ...complaintForm, severity: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="critical">Critical</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Complaint Details
+                </label>
+                <textarea
+                  required
+                  minLength={5}
+                  rows={4}
+                  value={complaintForm.complaint_text}
+                  onChange={(e) =>
+                    setComplaintForm({ ...complaintForm, complaint_text: e.target.value })
+                  }
+                  placeholder="Report a customer, payment, scheduling, or safety issue for admin action..."
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Submit Complaint to Admin
+              </button>
+              {complaintMsg && (
+                <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 p-2.5 rounded-lg">
+                  {complaintMsg}
+                </div>
+              )}
+            </form>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-5">
+            <h3 className="font-bold text-slate-900 mb-3">
+              My Submitted Complaints ({complaints.length})
+            </h3>
+            {complaints.length === 0 ? (
+              <div className="text-xs text-slate-500 py-4">No complaints submitted.</div>
+            ) : (
+              <div className="space-y-3 max-h-[28rem] overflow-y-auto">
+                {complaints.map((c) => (
+                  <div key={c.id} className="p-3.5 rounded-xl border border-slate-200 text-xs">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <span className="font-bold text-slate-900">
+                        #{c.id} · {c.predicted_category || "General"}
+                        {c.booking_code ? ` (${c.booking_code})` : ""}
+                      </span>
+                      <div className="flex gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold uppercase text-[10px]">
+                          {c.severity}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 font-bold uppercase text-[10px]">
+                          {c.status}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-slate-600 mt-1.5">{c.complaint_text}</div>
+                    {c.admin_resolution_notes && (
+                      <div className="mt-2 p-2 rounded-lg bg-emerald-50 text-emerald-800 font-semibold">
+                        Admin Action: {c.admin_resolution_notes}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5">
           <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
@@ -234,6 +397,11 @@ export default function ProviderDashboard() {
                       {b.issue_description && (
                         <div className="text-xs text-slate-600 mt-1">
                           {t("provider.issueLabel")}: {b.issue_description}
+                        </div>
+                      )}
+                      {b.cancellation_reason && (
+                        <div className="text-xs text-rose-700 bg-rose-50 px-2 py-0.5 rounded mt-1 inline-block">
+                          {b.cancellation_reason}
                         </div>
                       )}
                     </div>
@@ -409,6 +577,7 @@ export default function ProviderDashboard() {
           </div>
         </div>
       </div>
+      )}
     </DashboardLayout>
   );
 }

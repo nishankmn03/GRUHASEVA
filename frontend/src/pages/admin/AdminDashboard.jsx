@@ -6,6 +6,7 @@ import {
   CheckCircle,
   TrendingUp,
   Cpu,
+  AlertTriangle,
 } from "lucide-react";
 import DashboardLayout from "../../layouts/DashboardLayout";
 import { useLanguage } from "../../context/LanguageContext";
@@ -23,6 +24,9 @@ export default function AdminDashboard() {
   const [anomalies, setAnomalies] = useState([]);
   const [aiMonitor, setAiMonitor] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [complaints, setComplaints] = useState([]);
+  const [complaintRoleFilter, setComplaintRoleFilter] = useState("all");
+  const [complaintDrafts, setComplaintDrafts] = useState({});
   const [actionMsg, setActionMsg] = useState(null);
 
   const [anomalyForm, setAnomalyForm] = useState({
@@ -49,6 +53,7 @@ export default function AdminDashboard() {
       anomRes,
       aiRes,
       audRes,
+      compRes,
     ] = await Promise.allSettled([
       api.get("/admin/dashboard"),
       api.get("/admin/analytics"),
@@ -59,6 +64,7 @@ export default function AdminDashboard() {
       api.get("/admin/suspicious-activities"),
       api.get("/admin/ai-monitoring"),
       api.get("/admin/audit-logs"),
+      api.get("/admin/complaints"),
     ]);
     if (sumRes.status === "fulfilled") setSummary(sumRes.value.data);
     if (anaRes.status === "fulfilled") setAnalytics(anaRes.value.data);
@@ -69,6 +75,7 @@ export default function AdminDashboard() {
     if (anomRes.status === "fulfilled") setAnomalies(anomRes.value.data);
     if (aiRes.status === "fulfilled") setAiMonitor(aiRes.value.data);
     if (audRes.status === "fulfilled") setAuditLogs(audRes.value.data);
+    if (compRes.status === "fulfilled") setComplaints(compRes.value.data || []);
   }, []);
 
   useEffect(() => {
@@ -121,6 +128,22 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleResolveComplaint = async (complaint) => {
+    const draft = complaintDrafts[complaint.id] || {};
+    const status = draft.status || (complaint.status === "open" ? "resolved" : complaint.status);
+    const notes = (draft.notes ?? complaint.admin_resolution_notes ?? "").trim() || `Marked ${status} by administrator.`;
+    try {
+      await api.put(`/admin/complaints/${complaint.id}`, {
+        status,
+        admin_resolution_notes: notes,
+      });
+      setActionMsg({ raw: `Complaint #${complaint.id} updated (${status}) and user notified.` });
+      loadAll();
+    } catch {
+      setActionMsg({ key: "admin.actionFailed" });
+    }
+  };
+
   return (
     <DashboardLayout title={t("admin.portalTitle")} navItems={navItems}>
       {summary && (
@@ -160,7 +183,7 @@ export default function AdminDashboard() {
 
       {actionMsg && (
         <div className="mb-4 p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold">
-          {t(actionMsg.key)}
+          {actionMsg.raw || t(actionMsg.key)}
         </div>
       )}
 
@@ -168,6 +191,7 @@ export default function AdminDashboard() {
         {[
           ["overview", t("admin.tabOverview")],
           ["providers", t("admin.tabProviders")],
+          ["complaints", `Complaints (${complaints.length})`],
           ["anomalies", t("admin.tabAnomalies")],
           ["users", t("admin.tabUsers")],
           ["ai", t("admin.tabAi")],
@@ -294,6 +318,114 @@ export default function AdminDashboard() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {tab === "complaints" && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-bold text-slate-900 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600" /> Customer &amp; Provider Complaints Board
+            </h2>
+            <div className="flex gap-2">
+              {[
+                ["all", "All"],
+                ["customer", "Customers"],
+                ["provider", "Providers"],
+              ].map(([roleKey, lbl]) => (
+                <button
+                  key={roleKey}
+                  type="button"
+                  onClick={() => setComplaintRoleFilter(roleKey)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                    complaintRoleFilter === roleKey
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-100 text-slate-700"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {complaints.filter((c) => complaintRoleFilter === "all" || c.submitter_role === complaintRoleFilter).length === 0 ? (
+            <div className="text-xs text-slate-500 py-4">No complaints match this filter.</div>
+          ) : (
+            <div className="space-y-3">
+              {complaints
+                .filter((c) => complaintRoleFilter === "all" || c.submitter_role === complaintRoleFilter)
+                .map((c) => {
+                  const draft = complaintDrafts[c.id] || {};
+                  return (
+                    <div key={c.id} className="p-4 rounded-xl border border-slate-200 text-xs space-y-2.5">
+                      <div className="flex flex-wrap justify-between items-start gap-2">
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            #{c.id} · {c.submitter_name || `User #${c.customer_id}`}{" "}
+                            <span className="ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 uppercase text-[10px]">
+                              {c.submitter_role || "user"}
+                            </span>
+                            {c.booking_code && (
+                              <span className="ml-1.5 text-emerald-700 font-semibold">
+                                ({c.booking_code})
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-slate-500 mt-0.5">
+                            Category: {c.predicted_category || "General"} · Severity:{" "}
+                            <b className="uppercase">{c.severity}</b>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold uppercase text-[10px]">
+                          {c.status}
+                        </span>
+                      </div>
+
+                      <div className="text-slate-700 bg-slate-50 p-2.5 rounded-lg">
+                        {c.complaint_text}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 items-center pt-1">
+                        <select
+                          value={draft.status ?? (c.status === "open" ? "resolved" : c.status)}
+                          onChange={(e) =>
+                            setComplaintDrafts((prev) => ({
+                              ...prev,
+                              [c.id]: { ...draft, status: e.target.value },
+                            }))
+                          }
+                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="open">Open</option>
+                          <option value="in_review">In Review</option>
+                          <option value="resolved">Resolved</option>
+                          <option value="dismissed">Dismissed</option>
+                        </select>
+                        <input
+                          value={draft.notes ?? c.admin_resolution_notes ?? ""}
+                          onChange={(e) =>
+                            setComplaintDrafts((prev) => ({
+                              ...prev,
+                              [c.id]: { ...draft, notes: e.target.value },
+                            }))
+                          }
+                          placeholder="Enter administrator action / resolution notes..."
+                          className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleResolveComplaint(c)}
+                          className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                        >
+                          Take Action &amp; Notify
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
         </div>
       )}
 

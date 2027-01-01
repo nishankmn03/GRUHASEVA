@@ -18,6 +18,7 @@ from app.models.services import Service, ServiceCategory
 from app.models.users import ProviderProfile, ProviderVerification, User
 from app.schemas.users import ProviderVerificationDecision
 from app.services.audit_service import create_notification, record_audit_log
+from app.services.websocket_manager import ws_manager
 from app.utils.security import require_admin
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
@@ -312,11 +313,41 @@ def update_suspicious_activity(
 
 @router.get("/complaints")
 def admin_list_complaints(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return db.query(Complaint).order_by(Complaint.created_at.desc()).all()
+    rows = db.query(Complaint).order_by(Complaint.created_at.desc()).all()
+    if not rows:
+        return []
+    user_ids = {c.customer_id for c in rows}
+    bk_ids = {c.booking_id for c in rows if c.booking_id}
+    user_map = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()}
+    bk_map = (
+        {b.id: b for b in db.query(Booking).filter(Booking.id.in_(bk_ids)).all()}
+        if bk_ids
+        else {}
+    )
+    return [
+        {
+            "id": c.id,
+            "customer_id": c.customer_id,
+            "submitter_name": user_map[c.customer_id].full_name if c.customer_id in user_map else None,
+            "submitter_email": user_map[c.customer_id].email if c.customer_id in user_map else None,
+            "submitter_role": user_map[c.customer_id].role if c.customer_id in user_map else None,
+            "booking_id": c.booking_id,
+            "booking_code": bk_map[c.booking_id].booking_code if c.booking_id in bk_map else None,
+            "complaint_text": c.complaint_text,
+            "predicted_category": c.predicted_category,
+            "confidence_score": c.confidence_score,
+            "selected_category": c.selected_category,
+            "severity": c.severity,
+            "status": c.status,
+            "admin_resolution_notes": c.admin_resolution_notes,
+            "created_at": c.created_at,
+        }
+        for c in rows
+    ]
 
 
 @router.put("/complaints/{complaint_id}")
-def resolve_complaint(
+async def resolve_complaint(
     complaint_id: int,
     payload: ComplaintResolutionUpdate,
     admin: User = Depends(require_admin),
@@ -327,8 +358,29 @@ def resolve_complaint(
         raise HTTPException(status_code=404, detail="Complaint not found")
     comp.status = payload.status
     comp.admin_resolution_notes = payload.admin_resolution_notes
-    record_audit_log(db, admin.id, "COMPLAINT_UPDATED", "complaint", str(complaint_id))
+    create_notification(
+        db,
+        user_id=comp.customer_id,
+        title=f"Complaint #{comp.id} {payload.status.replace('_', ' ').title()}",
+        message=f"Administrator action ({payload.status}): {payload.admin_resolution_notes}",
+        notification_type="complaint",
+        reference_id=comp.id,
+    )
+    record_audit_log(
+        db,
+        admin.id,
+        "COMPLAINT_UPDATED",
+        "complaint",
+        str(complaint_id),
+        metadata={"status": payload.status},
+    )
     db.commit()
+    db.refresh(comp)
+    await ws_manager.send_to_user(
+        comp.customer_id,
+        "complaint_updated",
+        {"complaint_id": comp.id, "status": comp.status},
+    )
     return comp
 
 

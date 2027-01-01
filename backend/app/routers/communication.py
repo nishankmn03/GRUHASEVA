@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.orm import Session
 from app.database.session import get_db
+from app.models.bookings import Booking
 from app.models.communication import Complaint, Conversation, Message, Notification
 from app.models.users import ProviderProfile, User
 from app.schemas.communication import (
@@ -226,13 +227,19 @@ async def send_chat_message(
 
 
 @router.post("/complaints", response_model=ComplaintOut, status_code=status.HTTP_201_CREATED)
-def file_complaint(
+async def file_complaint(
     payload: ComplaintCreate,
     current_user: User = Depends(require_any_authenticated),
     db: Session = Depends(get_db),
 ):
-    # Integrate NLP complaint classifier when available
     from ai_services.complaint_classifier.service import classify_complaint_text
+
+    booking_code = None
+    if payload.booking_id is not None:
+        bk = db.query(Booking).filter(Booking.id == payload.booking_id).first()
+        if not bk:
+            raise HTTPException(status_code=404, detail="Referenced booking not found")
+        booking_code = bk.booking_code
 
     pred = classify_complaint_text(payload.complaint_text)
     comp = Complaint(
@@ -246,9 +253,49 @@ def file_complaint(
         status="open",
     )
     db.add(comp)
+    db.flush()
+
+    admins = db.query(User).filter(User.role == "admin", User.is_active.is_(True)).all()
+    for adm in admins:
+        create_notification(
+            db,
+            user_id=adm.id,
+            title=f"New {current_user.role.title()} Complaint #{comp.id}",
+            message=(
+                f"{current_user.full_name} ({current_user.role}) submitted a {comp.severity} "
+                f"complaint ({comp.predicted_category}): {comp.complaint_text[:120]}"
+            ),
+            notification_type="complaint",
+            reference_id=comp.id,
+        )
+
     db.commit()
     db.refresh(comp)
-    return comp
+
+    for adm in admins:
+        await ws_manager.send_to_user(
+            adm.id,
+            "complaint_created",
+            {"complaint_id": comp.id, "role": current_user.role, "severity": comp.severity},
+        )
+
+    return ComplaintOut(
+        id=comp.id,
+        customer_id=comp.customer_id,
+        submitter_name=current_user.full_name,
+        submitter_email=current_user.email,
+        submitter_role=current_user.role,
+        booking_id=comp.booking_id,
+        booking_code=booking_code,
+        complaint_text=comp.complaint_text,
+        predicted_category=comp.predicted_category,
+        confidence_score=comp.confidence_score,
+        selected_category=comp.selected_category,
+        severity=comp.severity,
+        status=comp.status,
+        admin_resolution_notes=comp.admin_resolution_notes,
+        created_at=comp.created_at,
+    )
 
 
 @router.get("/complaints", response_model=list[ComplaintOut])
@@ -258,7 +305,41 @@ def list_my_complaints(
     q = db.query(Complaint)
     if current_user.role != "admin":
         q = q.filter(Complaint.customer_id == current_user.id)
-    return q.order_by(Complaint.created_at.desc()).all()
+    rows = q.order_by(Complaint.created_at.desc()).all()
+    if not rows:
+        return []
+    user_ids = {c.customer_id for c in rows}
+    bk_ids = {c.booking_id for c in rows if c.booking_id}
+    user_map = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()}
+    bk_map = (
+        {b.id: b for b in db.query(Booking).filter(Booking.id.in_(bk_ids)).all()}
+        if bk_ids
+        else {}
+    )
+    out = []
+    for c in rows:
+        u = user_map.get(c.customer_id)
+        b = bk_map.get(c.booking_id) if c.booking_id else None
+        out.append(
+            ComplaintOut(
+                id=c.id,
+                customer_id=c.customer_id,
+                submitter_name=u.full_name if u else None,
+                submitter_email=u.email if u else None,
+                submitter_role=u.role if u else None,
+                booking_id=c.booking_id,
+                booking_code=b.booking_code if b else None,
+                complaint_text=c.complaint_text,
+                predicted_category=c.predicted_category,
+                confidence_score=c.confidence_score,
+                selected_category=c.selected_category,
+                severity=c.severity,
+                status=c.status,
+                admin_resolution_notes=c.admin_resolution_notes,
+                created_at=c.created_at,
+            )
+        )
+    return out
 
 
 @router.websocket("/ws/{token}")

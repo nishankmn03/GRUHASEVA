@@ -296,3 +296,115 @@ def test_website_serving_reschedule_and_admin_transactions(client: TestClient):
     cust_act = client.get("/api/admin/customer-activity", headers={"Authorization": f"Bearer {admin_token}"})
     assert cust_act.status_code == 200
     assert len(cust_act.json()) >= 3
+
+
+def test_provider_rejection_autocancels_and_notifies_customer(client: TestClient):
+    cust_token = _login(client, "ananya@gruhaseva.in", "Customer@123")
+    prov_token = _login(client, "ramesh.plumbing@gruhaseva.in", "Provider@123")
+
+    svcs = client.get("/api/services?category_slug=plumbing").json()
+    provs = client.get("/api/providers?category_slug=plumbing&verified_only=true").json()
+    bk = client.post(
+        "/api/bookings",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "service_id": svcs[0]["id"],
+            "provider_id": provs[0]["id"],
+            "service_address": "88 Koramangala 4th Block",
+            "city": "Bengaluru",
+            "scheduled_at": "2027-01-20T14:00:00Z",
+        },
+    )
+    assert bk.status_code == 201
+    bid = bk.json()["id"]
+    bcode = bk.json()["booking_code"]
+
+    rej = client.put(
+        f"/api/bookings/{bid}/status",
+        headers={"Authorization": f"Bearer {prov_token}"},
+        json={"status": "rejected", "notes": "Out of town on selected time"},
+    )
+    assert rej.status_code == 200
+    data = rej.json()
+    assert data["status"] == "cancelled"
+    assert "automatically cancelled" in (data["cancellation_reason"] or "").lower()
+    hist_statuses = [h["to_status"] for h in data["status_history"]]
+    assert "rejected" in hist_statuses and "cancelled" in hist_statuses
+
+    cust_notifs = client.get(
+        "/api/notifications",
+        headers={"Authorization": f"Bearer {cust_token}"},
+    ).json()
+    assert any(
+        bcode in n["title"] and "Rejected" in n["title"] and "Cancelled" in n["title"]
+        for n in cust_notifs
+    )
+
+
+def test_complaints_board_and_universal_customer_review(client: TestClient):
+    cust_token = _login(client, "ananya@gruhaseva.in", "Customer@123")
+    prov_token = _login(client, "ramesh.plumbing@gruhaseva.in", "Provider@123")
+    admin_token = _login(client, "admin@gruhaseva.in", "Admin@123")
+
+    # Both customer and provider register complaints
+    c_comp = client.post(
+        "/api/complaints",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={"complaint_text": "Pipe joint still dripping after visit", "severity": "high"},
+    )
+    assert c_comp.status_code == 201
+    assert c_comp.json()["submitter_role"] == "customer"
+
+    p_comp = client.post(
+        "/api/complaints",
+        headers={"Authorization": f"Bearer {prov_token}"},
+        json={"complaint_text": "Customer unreachable at gate for 30 mins", "severity": "medium"},
+    )
+    assert p_comp.status_code == 201
+    assert p_comp.json()["submitter_role"] == "provider"
+
+    # Admin sees both and resolves provider complaint
+    adm_list = client.get(
+        "/api/admin/complaints",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    ).json()
+    roles_seen = {c["submitter_role"] for c in adm_list}
+    assert {"customer", "provider"}.issubset(roles_seen)
+
+    res = client.put(
+        f"/api/admin/complaints/{p_comp.json()['id']}",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"status": "resolved", "admin_resolution_notes": "Contacted customer and updated guidelines"},
+    )
+    assert res.status_code == 200
+    assert res.json()["status"] == "resolved"
+
+    # Any customer can review a confirmed/in-progress/completed provider job
+    svcs = client.get("/api/services?category_slug=plumbing").json()
+    provs = client.get("/api/providers?category_slug=plumbing&verified_only=true").json()
+    bk = client.post(
+        "/api/bookings",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "service_id": svcs[0]["id"],
+            "provider_id": provs[0]["id"],
+            "service_address": "14 Indiranagar",
+            "city": "Bengaluru",
+            "scheduled_at": "2027-01-22T12:00:00Z",
+        },
+    )
+    assert bk.status_code == 201
+    bid = bk.json()["id"]
+    assert client.put(
+        f"/api/bookings/{bid}/status",
+        headers={"Authorization": f"Bearer {prov_token}"},
+        json={"status": "confirmed"},
+    ).status_code == 200
+
+    rev = client.post(
+        "/api/reviews",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={"booking_id": bid, "rating": 4, "comment": "Prompt response and clean work"},
+    )
+    assert rev.status_code == 201
+    assert rev.json()["rating"] == 4

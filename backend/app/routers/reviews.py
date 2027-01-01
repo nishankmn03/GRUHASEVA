@@ -25,8 +25,11 @@ async def submit_review(
         raise HTTPException(status_code=404, detail="Booking not found")
     if booking.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="You can only review your own bookings")
-    if booking.status != "completed":
-        raise HTTPException(status_code=400, detail="Only completed bookings can be reviewed")
+    if booking.status not in ("completed", "in_progress", "confirmed"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only accepted, in-progress, or completed bookings can be reviewed",
+        )
     if not booking.provider_id:
         raise HTTPException(status_code=400, detail="Booking has no assigned provider")
     if db.query(Review).filter(Review.booking_id == booking.id).first():

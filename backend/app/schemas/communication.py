@@ -48,7 +48,11 @@ class ComplaintCreate(BaseModel):
 class ComplaintOut(BaseModel):
     id: int
     customer_id: int
+    submitter_name: Optional[str] = None
+    submitter_email: Optional[str] = None
+    submitter_role: Optional[str] = None
     booking_id: Optional[int] = None
+    booking_code: Optional[str] = None
     complaint_text: str
     predicted_category: Optional[str] = None
     confidence_score: Optional[float] = None

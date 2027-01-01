@@ -70,12 +70,25 @@ export default function CustomerDashboard() {
     rating: 5,
     comment: "",
   });
+  const [complaints, setComplaints] = useState([]);
+  const [complaintForm, setComplaintForm] = useState({
+    booking_id: "",
+    severity: "medium",
+    complaint_text: "",
+  });
+  const [complaintMsg, setComplaintMsg] = useState(null);
+  const [dedicatedReviewForm, setDedicatedReviewForm] = useState({
+    booking_id: "",
+    rating: 5,
+    comment: "",
+  });
+  const [reviewTabMsg, setReviewTabMsg] = useState(null);
 
   const navItems = [{ to: "/customer", label: t("nav.customerWorkspace") }];
 
   const loadAll = useCallback(async () => {
     try {
-      const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, dmgRes] =
+      const [catRes, svcRes, bkRes, profRes, appRes, predRes, recRes, dmgRes, compRes] =
         await Promise.allSettled([
           api.get("/services/categories"),
           api.get("/services"),
@@ -85,9 +98,13 @@ export default function CustomerDashboard() {
           api.get("/ai/maintenance-prediction"),
           api.get("/customers/maintenance-records"),
           api.get("/ai/damage-images"),
+          api.get("/complaints"),
         ]);
       if (dmgRes.status === "fulfilled") {
         setDamageImages(dmgRes.value.data || []);
+      }
+      if (compRes.status === "fulfilled") {
+        setComplaints(compRes.value.data || []);
       }
       if (catRes.status === "fulfilled") setCategories(catRes.value.data);
       if (svcRes.status === "fulfilled") setServices(svcRes.value.data);
@@ -114,7 +131,7 @@ export default function CustomerDashboard() {
   useWebSocket(
     useCallback(
       (evt) => {
-        if (evt?.type === "booking_status_updated") {
+        if (evt?.type === "booking_status_updated" || evt?.type === "complaint_updated") {
           loadAll();
         }
       },
@@ -281,6 +298,44 @@ export default function CustomerDashboard() {
     loadAll();
   };
 
+  const handleSubmitDedicatedReview = async (e) => {
+    e.preventDefault();
+    if (!dedicatedReviewForm.booking_id) return;
+    setReviewTabMsg(null);
+    try {
+      await api.post("/reviews", {
+        booking_id: Number(dedicatedReviewForm.booking_id),
+        rating: Number(dedicatedReviewForm.rating),
+        comment: dedicatedReviewForm.comment,
+      });
+      setDedicatedReviewForm({ booking_id: "", rating: 5, comment: "" });
+      setReviewTabMsg({ key: "customer.reviewSaved" });
+      loadAll();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setReviewTabMsg(detail ? { raw: detail } : { key: "customer.bookingFailed" });
+    }
+  };
+
+  const handleSubmitComplaint = async (e) => {
+    e.preventDefault();
+    setComplaintMsg(null);
+    try {
+      await api.post("/complaints", {
+        booking_id: complaintForm.booking_id ? Number(complaintForm.booking_id) : null,
+        severity: complaintForm.severity,
+        complaint_text: complaintForm.complaint_text,
+      });
+      setComplaintForm({ booking_id: "", severity: "medium", complaint_text: "" });
+      setComplaintMsg({ raw: "Complaint registered and sent to administrator." });
+      window.dispatchEvent(new CustomEvent("gruhaseva:refresh-notifications"));
+      loadAll();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setComplaintMsg(detail ? { raw: detail } : { raw: "Unable to submit complaint." });
+    }
+  };
+
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     await api.put("/customers/profile", profile);
@@ -303,6 +358,10 @@ export default function CustomerDashboard() {
   });
 
   const dateLocale = language === "kn" ? "kn-IN" : "en-IN";
+  const reviewableBookings = bookings.filter(
+    (b) => ["completed", "in_progress", "confirmed"].includes(b.status) && b.provider_id && !b.has_review,
+  );
+  const reviewedBookings = bookings.filter((b) => b.has_review);
 
   return (
     <DashboardLayout title={t("customer.portalTitle")} navItems={navItems}>
@@ -310,6 +369,8 @@ export default function CustomerDashboard() {
         {[
           ["discover", t("customer.tabDiscover")],
           ["bookings", t("customer.tabBookings", { count: bookings.length })],
+          ["reviews", `Submit Review (${reviewableBookings.length})`],
+          ["complaints", `Complaints (${complaints.length})`],
           ["maintenance", t("customer.tabMaintenance")],
           ["profile", t("customer.tabProfile")],
         ].map(([key, label]) => (
@@ -736,9 +797,20 @@ export default function CustomerDashboard() {
                     <div className="text-xs text-slate-500">
                       {t("common.address")}: {b.service_address}
                     </div>
+                    {b.cancellation_reason && (
+                      <div className="text-xs text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg mt-1.5 inline-block">
+                        {b.cancellation_reason}
+                      </div>
+                    )}
                   </div>
                   <div className="text-right">
-                    <span className="inline-block px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700">
+                    <span
+                      className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold ${
+                        b.status === "cancelled" || b.status === "rejected"
+                          ? "bg-rose-50 text-rose-700"
+                          : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
                       {formatStatus(b.status)}
                     </span>
                     <div className="text-sm font-extrabold text-slate-900 mt-1">
@@ -769,20 +841,22 @@ export default function CustomerDashboard() {
                       {t("customer.cancelBooking")}
                     </button>
                   )}
-                  {b.status === "completed" && !b.has_review && (
-                    <button
-                      onClick={() =>
-                        setReviewForm({
-                          booking_id: b.id,
-                          rating: 5,
-                          comment: "",
-                        })
-                      }
-                      className="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-semibold cursor-pointer"
-                    >
-                      {t("customer.submitReview")}
-                    </button>
-                  )}
+                  {["completed", "in_progress", "confirmed"].includes(b.status) &&
+                    b.provider_id &&
+                    !b.has_review && (
+                      <button
+                        onClick={() =>
+                          setReviewForm({
+                            booking_id: b.id,
+                            rating: 5,
+                            comment: "",
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-semibold cursor-pointer"
+                      >
+                        {t("customer.submitReview")}
+                      </button>
+                    )}
                   {b.has_review && (
                     <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold">
                       ★ {b.review_rating}/5
@@ -830,6 +904,242 @@ export default function CustomerDashboard() {
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {tab === "reviews" && (
+        <div className="grid lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5">
+            <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
+              <Star className="w-4 h-4 text-amber-500" /> Submit Review & Rating for Provider
+            </h2>
+            {reviewableBookings.length === 0 ? (
+              <div className="text-xs text-slate-500 py-4 space-y-2">
+                <p>No pending bookings awaiting your review right now.</p>
+                <button
+                  type="button"
+                  onClick={() => setTab("discover")}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                >
+                  Book a Service Provider
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitDedicatedReview} className="space-y-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Select Booking / Provider Work
+                  </label>
+                  <select
+                    required
+                    value={dedicatedReviewForm.booking_id}
+                    onChange={(e) =>
+                      setDedicatedReviewForm({
+                        ...dedicatedReviewForm,
+                        booking_id: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    <option value="">Choose a provider job...</option>
+                    {reviewableBookings.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.booking_code} · {b.service_name} — {b.provider_name} ({formatStatus(b.status)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Rating
+                  </label>
+                  <select
+                    value={dedicatedReviewForm.rating}
+                    onChange={(e) =>
+                      setDedicatedReviewForm({
+                        ...dedicatedReviewForm,
+                        rating: Number(e.target.value),
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    {[5, 4, 3, 2, 1].map((r) => (
+                      <option key={r} value={r}>
+                        {t("common.stars", { count: r })}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Review Feedback
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={dedicatedReviewForm.comment}
+                    onChange={(e) =>
+                      setDedicatedReviewForm({
+                        ...dedicatedReviewForm,
+                        comment: e.target.value,
+                      })
+                    }
+                    placeholder={t("customer.reviewPlaceholder")}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer"
+                >
+                  {t("customer.submitReview")}
+                </button>
+              </form>
+            )}
+            {reviewTabMsg && (
+              <div className="mt-3 text-xs font-semibold text-emerald-700 bg-emerald-50 p-2.5 rounded-lg">
+                {renderMsg(reviewTabMsg)}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-5">
+            <h3 className="font-bold text-slate-900 mb-3">
+              My Submitted Reviews ({reviewedBookings.length})
+            </h3>
+            {reviewedBookings.length === 0 ? (
+              <div className="text-xs text-slate-500 py-4">No reviews submitted yet.</div>
+            ) : (
+              <div className="space-y-2.5 max-h-96 overflow-y-auto">
+                {reviewedBookings.map((b) => (
+                  <div key={b.id} className="p-3 rounded-xl border border-slate-200 text-xs">
+                    <div className="flex justify-between items-center">
+                      <b>{b.service_name}</b>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold">
+                        ★ {b.review_rating}/5
+                      </span>
+                    </div>
+                    <div className="text-slate-500 mt-0.5">
+                      {b.booking_code} · Provider: {b.provider_name}
+                    </div>
+                    {b.review_comment && (
+                      <div className="text-slate-700 mt-1">{b.review_comment}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === "complaints" && (
+        <div className="grid lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 h-fit">
+            <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
+              <AlertTriangle className="w-4 h-4 text-rose-600" /> Register a Complaint
+            </h2>
+            <form onSubmit={handleSubmitComplaint} className="space-y-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Related Booking (Optional)
+                </label>
+                <select
+                  value={complaintForm.booking_id}
+                  onChange={(e) =>
+                    setComplaintForm({ ...complaintForm, booking_id: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="">General platform / service issue</option>
+                  {bookings.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.booking_code} · {b.service_name} ({formatStatus(b.status)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Severity
+                </label>
+                <select
+                  value={complaintForm.severity}
+                  onChange={(e) =>
+                    setComplaintForm({ ...complaintForm, severity: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="critical">Critical</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Complaint Details
+                </label>
+                <textarea
+                  required
+                  minLength={5}
+                  rows={4}
+                  value={complaintForm.complaint_text}
+                  onChange={(e) =>
+                    setComplaintForm({ ...complaintForm, complaint_text: e.target.value })
+                  }
+                  placeholder="Describe the issue clearly for administrator review..."
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Submit Complaint to Admin
+              </button>
+              {complaintMsg && (
+                <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 p-2.5 rounded-lg">
+                  {renderMsg(complaintMsg)}
+                </div>
+              )}
+            </form>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-5">
+            <h3 className="font-bold text-slate-900 mb-3">
+              My Registered Complaints ({complaints.length})
+            </h3>
+            {complaints.length === 0 ? (
+              <div className="text-xs text-slate-500 py-4">No complaints registered.</div>
+            ) : (
+              <div className="space-y-3 max-h-[28rem] overflow-y-auto">
+                {complaints.map((c) => (
+                  <div key={c.id} className="p-3.5 rounded-xl border border-slate-200 text-xs">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <span className="font-bold text-slate-900">
+                        #{c.id} · {c.predicted_category || "General"}
+                        {c.booking_code ? ` (${c.booking_code})` : ""}
+                      </span>
+                      <div className="flex gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold uppercase text-[10px]">
+                          {c.severity}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 font-bold uppercase text-[10px]">
+                          {c.status}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-slate-600 mt-1.5">{c.complaint_text}</div>
+                    {c.admin_resolution_notes && (
+                      <div className="mt-2 p-2 rounded-lg bg-emerald-50 text-emerald-800 font-semibold">
+                        Admin Action: {c.admin_resolution_notes}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
