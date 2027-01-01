@@ -9,6 +9,8 @@ import {
   ChevronRight,
   Sparkles,
   CircleUserRound,
+  MapPin,
+  ExternalLink,
 } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
@@ -37,6 +39,9 @@ export default function DashboardLayout({ title, navItems, children }) {
 
   useEffect(() => {
     loadNotifications();
+    const onRefresh = () => loadNotifications();
+    window.addEventListener("gruhaseva:refresh-notifications", onRefresh);
+    return () => window.removeEventListener("gruhaseva:refresh-notifications", onRefresh);
   }, [loadNotifications]);
 
   useWebSocket(
@@ -147,7 +152,7 @@ export default function DashboardLayout({ title, navItems, children }) {
 
               {/* Notification Panel */}
               {showNotifs && (
-                <div className="absolute right-0 top-14 w-[320px] max-w-[90vw] bg-white text-[#202c25] rounded-2xl border border-[#e9e5da] shadow-2xl p-4 z-50">
+                <div className="absolute right-0 top-14 w-[350px] max-w-[92vw] max-h-96 overflow-y-auto bg-white text-[#202c25] rounded-2xl border border-[#e9e5da] shadow-2xl p-4 z-50">
                   <div className="flex justify-between items-center mb-4">
                     <h3 className="font-bold text-sm">{t("nav.notifications")}</h3>
 
@@ -164,23 +169,49 @@ export default function DashboardLayout({ title, navItems, children }) {
                       </p>
                     </div>
                   ) : (
-                    notifications.slice(0, 8).map((n) => (
-                      <button
-                        key={n.id}
-                        onClick={() => markRead(n.id)}
-                        className={`w-full text-left p-3 rounded-xl mb-2 transition cursor-pointer ${
-                          n.is_read
-                            ? "bg-[#f7f7f2]"
-                            : "bg-[#edf4ed] border border-[#dce9dc]"
-                        }`}
-                      >
-                        <p className="font-bold text-xs">{n.title}</p>
+                    notifications.slice(0, 10).map((n) => {
+                      const urlMatch = (n.message || "").match(/https?:\/\/\S+/);
+                      const mapUrl = urlMatch ? urlMatch[0] : null;
+                      const cleanText = mapUrl
+                        ? n.message.replace(/\s*\|\s*Map:\s*https?:\/\/\S+/i, "").replace(mapUrl, "").trim()
+                        : n.message;
+                      return (
+                        <div
+                          key={n.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => markRead(n.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") markRead(n.id);
+                          }}
+                          className={`w-full text-left p-3 rounded-xl mb-2 transition cursor-pointer ${
+                            n.is_read
+                              ? "bg-[#f7f7f2]"
+                              : "bg-[#edf4ed] border border-[#dce9dc]"
+                          }`}
+                        >
+                          <p className="font-bold text-xs">{n.title}</p>
 
-                        <p className="text-[11px] text-slate-600 mt-1">
-                          {n.message}
-                        </p>
-                      </button>
-                    ))
+                          <p className="text-[11px] text-slate-600 mt-1 break-words">
+                            {cleanText}
+                          </p>
+
+                          {mapUrl && (
+                            <a
+                              href={mapUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#123c2d] text-white hover:bg-[#1a523e] text-[11px] font-semibold"
+                            >
+                              <MapPin size={12} />
+                              Open Location Link
+                              <ExternalLink size={11} />
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               )}

@@ -47,6 +47,7 @@ class BookingOut(BaseModel):
     booking_code: str
     customer_id: int
     customer_name: Optional[str] = None
+    customer_phone: Optional[str] = None
     provider_id: Optional[int] = None
     provider_name: Optional[str] = None
     service_id: int
@@ -54,6 +55,7 @@ class BookingOut(BaseModel):
     category_name: Optional[str] = None
     service_address: str
     city: str
+    location_map_url: Optional[str] = None
     scheduled_at: datetime
     estimated_duration_minutes: int
     status: str

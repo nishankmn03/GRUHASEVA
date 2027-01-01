@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote_plus
 import uuid
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
@@ -16,7 +17,7 @@ from app.models.bookings import (
 )
 from app.models.intelligence import DamageImage, SuspiciousActivity
 from app.models.services import Service, ServiceCategory
-from app.models.users import ProviderProfile, User
+from app.models.users import Location, ProviderProfile, User
 from app.schemas.bookings import (
     BookingCancelRequest,
     BookingCreate,
@@ -46,6 +47,15 @@ VALID_TRANSITIONS = {
 }
 
 
+def _build_location_map_url(
+    service_address: str, city: str, location: Location | None = None
+) -> str:
+    if location and location.latitude is not None and location.longitude is not None:
+        return f"https://www.google.com/maps/search/?api=1&query={location.latitude},{location.longitude}"
+    address_text = ", ".join(part.strip() for part in (service_address, city) if part and part.strip())
+    return f"https://www.google.com/maps/search/?api=1&query={quote_plus(address_text or 'Bengaluru')}"
+
+
 def _serialize_bookings_batch(rows: list[Booking], db: Session) -> list[BookingOut]:
     if not rows:
         return []
@@ -53,6 +63,7 @@ def _serialize_bookings_batch(rows: list[Booking], db: Session) -> list[BookingO
     customer_ids = {b.customer_id for b in rows if b.customer_id}
     provider_ids = {b.provider_id for b in rows if b.provider_id}
     service_ids = {b.service_id for b in rows if b.service_id}
+    location_ids = {b.location_id for b in rows if b.location_id}
 
     provs = (
         db.query(ProviderProfile).filter(ProviderProfile.id.in_(provider_ids)).all()
@@ -65,6 +76,11 @@ def _serialize_bookings_batch(rows: list[Booking], db: Session) -> list[BookingO
     user_map = (
         {u.id: u for u in db.query(User).filter(User.id.in_(all_user_ids)).all()}
         if all_user_ids
+        else {}
+    )
+    loc_map = (
+        {loc.id: loc for loc in db.query(Location).filter(Location.id.in_(location_ids)).all()}
+        if location_ids
         else {}
     )
 
@@ -106,6 +122,7 @@ def _serialize_bookings_batch(rows: list[Booking], db: Session) -> list[BookingO
         prov_user = user_map.get(prov.user_id) if prov else None
         svc = svc_map.get(b.service_id)
         cat = cat_map.get(svc.category_id) if svc else None
+        loc = loc_map.get(b.location_id) if b.location_id else None
         pay = pay_map.get(b.id)
         rev = rev_map.get(b.id)
         hist = hist_map.get(b.id, [])
@@ -115,6 +132,7 @@ def _serialize_bookings_batch(rows: list[Booking], db: Session) -> list[BookingO
                 booking_code=b.booking_code,
                 customer_id=b.customer_id,
                 customer_name=cust.full_name if cust else None,
+                customer_phone=cust.phone if cust else None,
                 provider_id=b.provider_id,
                 provider_name=prov_user.full_name if prov_user else None,
                 service_id=b.service_id,
@@ -122,6 +140,7 @@ def _serialize_bookings_batch(rows: list[Booking], db: Session) -> list[BookingO
                 category_name=cat.name if cat else None,
                 service_address=b.service_address,
                 city=b.city,
+                location_map_url=_build_location_map_url(b.service_address, b.city, loc),
                 scheduled_at=b.scheduled_at,
                 estimated_duration_minutes=b.estimated_duration_minutes,
                 status=b.status,
@@ -261,11 +280,20 @@ async def create_booking(
     )
 
     if prov:
+        loc = (
+            db.query(Location).filter(Location.id == booking.location_id).first()
+            if booking.location_id
+            else None
+        )
+        map_url = _build_location_map_url(booking.service_address, booking.city, loc)
         create_notification(
             db,
             user_id=prov.user_id,
             title="New Booking Request",
-            message=f"New {svc.name} booking ({code}) from {current_user.full_name}.",
+            message=(
+                f"New {svc.name} booking ({code}) from {current_user.full_name}. "
+                f"Location: {booking.service_address}, {booking.city} | Map: {map_url}"
+            ),
             notification_type="booking",
             reference_id=booking.id,
         )
@@ -376,10 +404,22 @@ async def update_booking_status(
     elif payload.status == "completed" and booking.final_price is None:
         booking.final_price = booking.quoted_price
 
-    if payload.status == "completed" and booking.provider_id:
-        prov = db.query(ProviderProfile).filter(ProviderProfile.id == booking.provider_id).first()
-        if prov:
-            prov.completed_jobs += 1
+    prov = (
+        db.query(ProviderProfile).filter(ProviderProfile.id == booking.provider_id).first()
+        if booking.provider_id
+        else None
+    )
+    if payload.status == "completed" and prov:
+        prov.completed_jobs += 1
+
+    loc = (
+        db.query(Location).filter(Location.id == booking.location_id).first()
+        if booking.location_id
+        else None
+    )
+    map_url = _build_location_map_url(booking.service_address, booking.city, loc)
+    cust = db.query(User).filter(User.id == booking.customer_id).first()
+    cust_label = cust.full_name if cust else "Customer"
 
     db.add(
         BookingStatusHistory(
@@ -394,10 +434,27 @@ async def update_booking_status(
         db,
         user_id=booking.customer_id,
         title=f"Booking {booking.booking_code} Updated",
-        message=f"Your booking status changed from {prev} to {payload.status}.",
+        message=(
+            f"Your booking status changed from {prev} to {payload.status}. "
+            f"Location: {booking.service_address}, {booking.city} | Map: {map_url}"
+        ),
         notification_type="booking",
         reference_id=booking.id,
     )
+    prov_user_id = prov.user_id if prov else (current_user.id if current_user.role == "provider" else None)
+    if payload.status == "confirmed" and prov_user_id:
+        create_notification(
+            db,
+            user_id=prov_user_id,
+            title=f"Job Accepted: {booking.booking_code}",
+            message=(
+                f"Customer: {cust_label} | Location: {booking.service_address}, {booking.city} | "
+                f"Map: {map_url}"
+            ),
+            notification_type="booking",
+            reference_id=booking.id,
+        )
+
     record_audit_log(
         db,
         current_user.id,
@@ -409,11 +466,25 @@ async def update_booking_status(
     db.commit()
     db.refresh(booking)
 
+    ws_payload = {
+        "booking_id": booking.id,
+        "booking_code": booking.booking_code,
+        "status": booking.status,
+        "service_address": booking.service_address,
+        "city": booking.city,
+        "location_map_url": map_url,
+    }
     await ws_manager.send_to_user(
         booking.customer_id,
         "booking_status_updated",
-        {"booking_id": booking.id, "booking_code": booking.booking_code, "status": booking.status},
+        ws_payload,
     )
+    if prov_user_id and prov_user_id != booking.customer_id:
+        await ws_manager.send_to_user(
+            prov_user_id,
+            "booking_status_updated",
+            ws_payload,
+        )
     return _serialize_booking(booking, db)
 
 

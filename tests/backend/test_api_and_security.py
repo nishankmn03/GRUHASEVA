@@ -131,6 +131,9 @@ def test_full_booking_payment_and_review_workflow(client: TestClient):
     )
     assert create_res.status_code == 201, create_res.text
     booking_id = create_res.json()["id"]
+    assert create_res.json()["location_map_url"].startswith(
+        "https://www.google.com/maps/search/?api=1&query="
+    )
 
     # Conflict check on overlapping slot
     conflict_res = client.post(
@@ -163,6 +166,17 @@ def test_full_booking_payment_and_review_workflow(client: TestClient):
         )
         assert up.status_code == 200
         assert up.json()["status"] == st
+
+    # Accepting booking sends provider a notification with customer location & Google Maps link
+    prov_notifs = client.get(
+        "/api/notifications",
+        headers={"Authorization": f"Bearer {prov_token}"},
+    )
+    assert prov_notifs.status_code == 200
+    accepted_notifs = [n for n in prov_notifs.json() if "Job Accepted" in n["title"]]
+    assert len(accepted_notifs) >= 1
+    assert "14 Indiranagar, Bengaluru" in accepted_notifs[0]["message"]
+    assert "https://www.google.com/maps/search/?api=1&query=" in accepted_notifs[0]["message"]
 
     # Customer pays
     pay = client.post(

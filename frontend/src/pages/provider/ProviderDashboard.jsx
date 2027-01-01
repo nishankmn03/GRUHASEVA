@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { Briefcase, Clock, ShieldCheck, Star, IndianRupee, Globe } from "lucide-react";
+import {
+  Briefcase,
+  Clock,
+  ShieldCheck,
+  Star,
+  IndianRupee,
+  Globe,
+  MapPin,
+  ExternalLink,
+} from "lucide-react";
 import DashboardLayout from "../../layouts/DashboardLayout";
 import LanguageSwitcher from "../../components/LanguageSwitcher";
 import { useLanguage } from "../../context/LanguageContext";
@@ -55,7 +64,14 @@ export default function ProviderDashboard() {
 
   const updateBookingStatus = async (bookingId, status) => {
     try {
-      await api.put(`/bookings/${bookingId}/status`, { status });
+      const res = await api.put(`/bookings/${bookingId}/status`, { status });
+      if (status === "confirmed" && res.data?.service_address) {
+        setStatusMsg({
+          raw: `Job ${res.data.booking_code} accepted! Customer location: ${res.data.service_address}, ${res.data.city}`,
+          mapUrl: res.data.location_map_url,
+        });
+      }
+      window.dispatchEvent(new CustomEvent("gruhaseva:refresh-notifications"));
       loadData();
     } catch {
       setStatusMsg({ key: "provider.actionFailed" });
@@ -149,8 +165,20 @@ export default function ProviderDashboard() {
       )}
 
       {statusMsg && (
-        <div className="mb-4 p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold">
-          {statusMsg.raw || t(statusMsg.key)}
+        <div className="mb-4 p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold flex flex-wrap items-center gap-3">
+          <span>{statusMsg.raw || t(statusMsg.key)}</span>
+          {statusMsg.mapUrl && (
+            <a
+              href={statusMsg.mapUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              Open Location Link
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
         </div>
       )}
 
@@ -179,7 +207,29 @@ export default function ProviderDashboard() {
                       </div>
                       <div className="text-xs text-slate-500">
                         {new Date(b.scheduled_at).toLocaleString(dateLocale)} ·{" "}
-                        {b.service_address}
+                        {b.service_address}, {b.city}
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <a
+                          href={
+                            b.location_map_url ||
+                            `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                              `${b.service_address}, ${b.city}`,
+                            )}`
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 underline"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          Customer Location Map
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        {b.customer_phone && b.status !== "pending" && (
+                          <span className="text-[11px] text-slate-600">
+                            · Phone: {b.customer_phone}
+                          </span>
+                        )}
                       </div>
                       {b.issue_description && (
                         <div className="text-xs text-slate-600 mt-1">
